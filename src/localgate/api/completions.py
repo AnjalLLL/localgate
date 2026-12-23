@@ -21,6 +21,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import enforce_rate_limit, get_session
+from localgate.core import metrics
 from localgate.core.backend_pool import call_with_failover
 from localgate.core.key_policy import clamp_max_tokens, enforce_key_access
 from localgate.core.model_info import apply_default_num_ctx
@@ -81,6 +82,8 @@ async def create_completion(
         completion_tokens=completion_tokens,
         latency_ms=latency_ms,
     )
+    metrics.tokens_total.labels(model=model, direction="prompt").inc(prompt_tokens)
+    metrics.tokens_total.labels(model=model, direction="completion").inc(completion_tokens)
 
     return CompletionResponse(
         model=model,

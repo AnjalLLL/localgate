@@ -338,6 +338,58 @@ async def test_legacy_completions_translates_to_chat_and_back(client, auth_heade
     ]
 
 
+async def test_embeddings_increments_prometheus_token_counter(client, auth_headers):
+    from localgate.core import metrics
+
+    before = metrics.tokens_total.labels(model="fake-embed", direction="prompt")._value.get()
+    resp = await client.post(
+        "/v1/embeddings",
+        headers=auth_headers,
+        json={"model": "fake-embed", "input": ["hello world", "second input"]},
+    )
+    assert resp.status_code == 200
+    prompt_tokens = resp.json()["usage"]["prompt_tokens"]
+    assert prompt_tokens > 0
+
+    after = metrics.tokens_total.labels(model="fake-embed", direction="prompt")._value.get()
+    assert after - before == prompt_tokens
+
+    scrape = await client.get("/metrics")
+    assert scrape.status_code == 200
+    assert 'localgate_tokens_total{direction="prompt",model="fake-embed"}' in scrape.text
+
+
+async def test_legacy_completions_increments_prometheus_token_counters(client, auth_headers):
+    from localgate.core import metrics
+
+    before_prompt = metrics.tokens_total.labels(model="fake-model", direction="prompt")._value.get()
+    before_completion = metrics.tokens_total.labels(
+        model="fake-model", direction="completion"
+    )._value.get()
+
+    resp = await client.post(
+        "/v1/completions",
+        headers=auth_headers,
+        json={"model": "fake-model", "prompt": "count these tokens"},
+    )
+    assert resp.status_code == 200
+    usage = resp.json()["usage"]
+    assert usage["prompt_tokens"] > 0
+    assert usage["completion_tokens"] > 0
+
+    after_prompt = metrics.tokens_total.labels(model="fake-model", direction="prompt")._value.get()
+    after_completion = metrics.tokens_total.labels(
+        model="fake-model", direction="completion"
+    )._value.get()
+    assert after_prompt - before_prompt == usage["prompt_tokens"]
+    assert after_completion - before_completion == usage["completion_tokens"]
+
+    scrape = await client.get("/metrics")
+    assert scrape.status_code == 200
+    assert 'localgate_tokens_total{direction="prompt",model="fake-model"}' in scrape.text
+    assert 'localgate_tokens_total{direction="completion",model="fake-model"}' in scrape.text
+
+
 # ------------------------------------------------------------------ export
 
 
