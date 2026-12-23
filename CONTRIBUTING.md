@@ -12,7 +12,7 @@ cd localgate
 uv sync --all-extras
 uv run pre-commit install
 
-make test      # 160 tests, no live Ollama needed
+make test      # runs the test suite; no live Ollama needed
 make lint      # ruff + mypy
 ```
 
@@ -101,7 +101,7 @@ Small PRs get reviewed fast. A 2000-line PR touching six subsystems will sit.
 
 ## Good first issues
 
-Look for the `good-first-issue` label. Reliably useful things that are always open:
+Look for the `good first issue` label. Reliably useful things that are always open:
 
 - A backend adapter for a server that isn't supported yet
 - Better error messages — if something confused you, it will confuse the next person, and
