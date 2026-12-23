@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import enforce_rate_limit, get_session
+from localgate.core import metrics
 from localgate.core.backend_pool import PooledBackend, call_with_failover
 from localgate.core.key_policy import enforce_key_access
 from localgate.core.token_counter import count_tokens
@@ -49,6 +50,7 @@ async def create_embeddings(
     await UsageRepository(session).record(
         api_key_id=api_key.id, model=model, prompt_tokens=prompt_tokens, completion_tokens=0
     )
+    metrics.tokens_total.labels(model=model, direction="prompt").inc(prompt_tokens)
 
     return EmbeddingsResponse(
         model=model,
