@@ -11,7 +11,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Update the contributor guide's good-first-issue label and remove its outdated test count;
   correct the llama.cpp adapter docstring to reference `Settings.resolve_model` in
   `localgate.config`.
-- - Preserve `tool_calls` (with SSE `index`) and `finish_reason` when replaying cached chat
+- Preserve `tool_calls` (with SSE `index`) and `finish_reason` when replaying cached chat
   completions as streams, and skip caching streamed replies that contain `tool_calls`.
 - Correct the Docker image name in the README, deployment guide and landing page:
   `ghcr.io/anjallll/localgate`.
