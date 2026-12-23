@@ -4,10 +4,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.5] — 2026-12-24
 
 ### Fixed
 
+- Count tokens from `/v1/embeddings` and `/v1/completions` in the `localgate_tokens_total`
+  Prometheus metric.
 - Update the contributor guide's good-first-issue label and remove its outdated test count;
   correct the llama.cpp adapter docstring to reference `Settings.resolve_model` in
   `localgate.config`.
@@ -15,6 +17,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   completions as streams, and skip caching streamed replies that contain `tool_calls`.
 - Correct the Docker image name in the README, deployment guide and landing page:
   `ghcr.io/anjallll/localgate`.
+- Point the README's website link to the documentation site.
 
 ## [1.1.4] — 2026-12-23
 
