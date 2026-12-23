@@ -189,3 +189,116 @@ async def test_models_listing_carries_context_window_and_capabilities(client, au
     assert card["context_window"] == 4096
     assert card["capabilities"] == ["completion", "tools"]
     assert "quantization" not in card  # unknown fields are left out, not null
+
+
+async def test_cached_tool_call_reply_is_replayed_as_stream_with_index_and_finish_reason(
+    client, auth_headers, app
+):
+    app.state.settings.cache_enabled = True
+    tool_call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "get_weather", "arguments": '{"city":"Pune"}'},
+    }
+
+    async def fake_chat(payload):
+        return {
+            "id": "chatcmpl-tool",
+            "object": "chat.completion",
+            "created": 1,
+            "model": payload["model"],
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+                    "finish_reason": "tool_calls",
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 8, "total_tokens": 13},
+        }
+
+    app.state.backend.chat = fake_chat
+    body = {"model": "fake-model", "messages": [{"role": "user", "content": "weather in Pune"}]}
+
+    first = await client.post("/v1/chat/completions", headers=auth_headers, json=body)
+    assert first.status_code == 200
+    assert first.json()["choices"][0]["message"]["tool_calls"] == [tool_call]
+
+    async with client.stream(
+        "POST",
+        "/v1/chat/completions",
+        headers=auth_headers,
+        json={**body, "stream": True},
+    ) as second:
+        assert second.status_code == 200
+        lines = [line async for line in second.aiter_lines() if line.startswith("data:")]
+
+    assert app.state.cache.stats()["hits"] == 1
+
+    assert lines[-1] == "data: [DONE]"
+    frame = json.loads(lines[0][5:])
+    choice = frame["choices"][0]
+    assert choice["finish_reason"] == "tool_calls"
+    assert choice["delta"]["tool_calls"] == [{"index": 0, **tool_call}]
+    assert "content" not in choice["delta"]
+
+
+async def test_streamed_reply_with_tool_calls_is_not_cached(client, auth_headers, app):
+    app.state.settings.cache_enabled = True
+    stream_calls = 0
+
+    async def fake_stream(payload):
+        nonlocal stream_calls
+        stream_calls += 1
+        yield {
+            "id": f"chatcmpl-s{stream_calls}",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": payload["model"],
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": "Checking..."},
+                    "finish_reason": None,
+                }
+            ],
+        }
+        yield {
+            "id": f"chatcmpl-s{stream_calls}",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": payload["model"],
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_s1",
+                                "type": "function",
+                                "function": {"name": "lookup", "arguments": "{}"},
+                            }
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+        }
+
+    app.state.backend.chat_stream = fake_stream
+    body = {
+        "model": "fake-model",
+        "messages": [{"role": "user", "content": "lookup now"}],
+        "stream": True,
+    }
+
+    for _ in range(2):
+        async with client.stream(
+            "POST", "/v1/chat/completions", headers=auth_headers, json=body
+        ) as resp:
+            assert resp.status_code == 200
+            [line async for line in resp.aiter_lines()]
+
+    assert stream_calls == 2
+    assert app.state.cache.stats()["entries"] == 0
