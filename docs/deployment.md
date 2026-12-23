@@ -34,7 +34,7 @@ The bundled `docker-compose.yml` runs localgate against an Ollama on the host.
 Images are published to GHCR on tag:
 
 ```bash
-docker run -p 8000:8000 --env-file .env ghcr.io/anjalll/localgate:latest
+docker run -p 8000:8000 --env-file .env ghcr.io/anjallll/localgate:latest
 ```
 
 ## Workers, and what doesn't scale with them

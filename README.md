@@ -56,7 +56,7 @@ you don't already have Python tooling set up, `uv tool install` is the path of l
 resistance: [install uv](https://docs.astral.sh/uv/getting-started/installation/) (one
 command, no Python required first), then `uv tool install localgate`.
 
-A container image is also published, at `ghcr.io/anjalllll/localgate`.
+A container image is also published, at `ghcr.io/anjallll/localgate`.
 
 ## Quick start
 
