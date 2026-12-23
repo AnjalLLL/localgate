@@ -4,11 +4,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.4] — 2026-12-23
+
+### Changed
+
+- **The Docker image runs on Python 3.13** (was 3.12).
+- The documentation now has its own site: <https://anjallll.github.io/localgate/>.
+- Updated the GitHub Actions used to test, build and publish localgate.
 
 ### Fixed
 
-- Correct the database upgrade link in the deployment guide.
+- Correct the database upgrade link in the deployment guide. Thanks to @2409324124 (#24).
 
 ## [1.1.3] — 2026-10-29
 
