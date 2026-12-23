@@ -349,6 +349,7 @@ async def _stream_and_record(
     and still bills the tokens produced so far.
     """
     assistant_text = ""
+    saw_tool_calls = False
     finished = False
     current = 0
     stream = targets[0].backend.chat_stream(payload)
@@ -378,6 +379,11 @@ async def _stream_and_record(
                 try:
                     async for chunk in stream:
                         assistant_text += extract_delta(chunk)
+                        if not saw_tool_calls:
+                            choices = chunk.get("choices") or []
+                            delta = choices[0].get("delta") if choices else None
+                            if isinstance(delta, dict) and delta.get("tool_calls"):
+                                saw_tool_calls = True
                         yield sse_event(chunk)
                     break
                 except FAILOVER_ERRORS:
@@ -418,7 +424,7 @@ async def _stream_and_record(
             # as its own task — awaiting it here would be cancelled with us.
             _keep(asyncio.ensure_future(record(assistant_text)))
 
-    if settings.cache_enabled and assistant_text:
+    if settings.cache_enabled and assistant_text and not saw_tool_calls:
         cache.set(key, _synthesize_response(assistant_text, model))
     await record(assistant_text)
 
@@ -552,7 +558,19 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
     body arrives in a single frame, which is honest — there is nothing left to wait
     for.
     """
-    content = _assistant_text(response)
+    choice = (response.get("choices") or [{}])[0]
+    message = choice.get("message") or {}
+    content = message.get("content")
+    tool_calls = message.get("tool_calls") or []
+    finish_reason = choice.get("finish_reason") or ("tool_calls" if tool_calls else "stop")
+
+    delta: dict[str, Any] = {"role": "assistant"}
+    if content is not None:
+        delta["content"] = content
+    if tool_calls:
+        delta["tool_calls"] = [
+            tc if "index" in tc else {"index": idx, **tc} for idx, tc in enumerate(tool_calls)
+        ]
 
     async def replay() -> AsyncIterator[str]:
         yield sse_event(
@@ -564,8 +582,8 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
                 "choices": [
                     {
                         "index": 0,
-                        "delta": {"role": "assistant", "content": content},
-                        "finish_reason": "stop",
+                        "delta": delta,
+                        "finish_reason": finish_reason,
                     }
                 ],
             }

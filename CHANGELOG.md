@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Preserve `tool_calls` (with SSE `index`) and `finish_reason` when replaying cached chat
+  completions as streams, and skip caching streamed replies that contain `tool_calls`.
 - Correct the Docker image name in the README, deployment guide and landing page:
   `ghcr.io/anjallll/localgate`.
 
