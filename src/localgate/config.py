@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # --- Inference backend ---
-    backend_type: str = "ollama"  # ollama | llamacpp | vllm | openai_compat | <plugin>
+    backend_type: str = "ollama"  # or llamacpp, vllm, lmstudio, openai_compat, <plugin>
     backend_url: str = "http://localhost:11434"
     backend_timeout: float = Field(default=120.0, gt=0)
     backend_api_key: str | None = None  # for upstreams that require their own auth

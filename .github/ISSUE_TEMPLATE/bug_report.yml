@@ -32,4 +32,4 @@ body:
     id: backend
     attributes:
       label: Backend
-      options: [Ollama, llama.cpp, vLLM, OpenAI-compatible, Other]
+      options: [Ollama, llama.cpp, vLLM, LM Studio, OpenAI-compatible, Other]
