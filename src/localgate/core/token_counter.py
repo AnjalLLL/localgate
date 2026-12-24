@@ -14,6 +14,8 @@ from typing import Any
 
 import tiktoken
 
+from localgate.core.errors import InvalidRequestError
+
 
 @functools.lru_cache(maxsize=1)
 def _encoding() -> tiktoken.Encoding:
@@ -28,7 +30,24 @@ def _encoding() -> tiktoken.Encoding:
 def count_tokens(text: str | None) -> int:
     if not text:
         return 0
-    return len(_encoding().encode(text))
+    # Text that spells out a special token, such as "<|endoftext|>", is ordinary text
+    # here. By default tiktoken raises on it.
+    return len(_encoding().encode(text, disallowed_special=()))
+
+
+def decode_tokens(tokens: list[int]) -> str:
+    """The text behind ``cl100k_base`` token ids, for clients that tokenize first.
+
+    A character cut in half at either end of the list becomes U+FFFD.
+    """
+    try:
+        return _encoding().decode(tokens)
+    except (KeyError, OverflowError) as exc:
+        raise InvalidRequestError(
+            "input: contains a token id that does not exist in cl100k_base, the tokenizer "
+            "localgate uses to read token arrays. Send text, or tokenize with cl100k_base.",
+            code="invalid_token_id",
+        ) from exc
 
 
 def count_message_tokens(messages: list[dict[str, Any]]) -> int:

@@ -6,10 +6,20 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `/v1/embeddings` accepts token ids as `input`, as LangChain's `OpenAIEmbeddings` sends them.
+  They are read as `cl100k_base`.
+
 ### Changed
 
 - Add up the dashboard's daily usage in the database instead of loading every request of the
   period into memory. The numbers are the same.
+
+### Fixed
+
+- Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
+  requests fail with a 500.
 
 ## [1.2.0] — 2026-12-24
 
