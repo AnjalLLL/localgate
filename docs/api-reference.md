@@ -117,6 +117,12 @@ curl http://localhost:8000/v1/embeddings \
   -d '{"input": ["hello", "world"]}'
 ```
 
+`input` can be a string, a list of strings, a list of token ids (one text), or a list of token
+id lists (several texts). Clients such as LangChain's `OpenAIEmbeddings` send token ids by
+default. They are read as `cl100k_base`, the tokenizer of OpenAI's embedding models, and decoded
+to text for the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from another
+tokenizer decode to the wrong text without an error, so send plain text if your client uses one.
+
 ---
 
 ## `GET /v1/models`
