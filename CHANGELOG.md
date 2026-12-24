@@ -16,12 +16,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - An `lmstudio` backend for LM Studio's local server (port 1234).
+- `/v1/embeddings` accepts token ids as `input`, as LangChain's `OpenAIEmbeddings` sends them.
+  They are read as `cl100k_base`.
 
 ### Fixed
 
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports
   are exact. The estimate stays for backends that report no counts and for streams that are cut
   off. A streamed reply that is repeated from the cache now counts its prompt tokens too.
+- Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
+  requests fail with a 500.
 
 ## [1.1.6] — 2026-12-24
 
