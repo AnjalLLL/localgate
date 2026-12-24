@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An `lmstudio` backend for LM Studio's local server (port 1234).
+
 ### Fixed
 
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports
