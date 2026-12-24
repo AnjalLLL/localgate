@@ -211,7 +211,7 @@ The database is not swapped live; a restart is required, and the response says s
 
 ## `GET /admin/export`
 
-Every row localgate holds — keys (metadata only), usage, conversations, summaries — as
+Every row localgate holds — keys (metadata and limits), usage, conversations, summaries — as
 one JSON document. Nobody should feel locked into a self-hosted tool.
 
 Key hashes and embedding vectors are excluded: the hashes are secret material with no

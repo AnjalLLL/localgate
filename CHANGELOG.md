@@ -12,6 +12,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   code, into memory chunks; each used to become a single chunk of any length. Chunks also keep
   the original newlines and indentation. `LOCALGATE_CHUNK_SIZE` is still measured in words, so
   existing values need no change.
+- Include each key's limits in `GET /admin/export`: allowed models, max tokens, token quota and
+  period, expiry, max concurrency, conversation storage and network access.
 
 ## [1.1.5] — 2026-12-24
 
