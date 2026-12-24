@@ -10,6 +10,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - An `lmstudio` backend for LM Studio's local server (port 1234).
 
+### Changed
+
+- Add up the dashboard's daily usage in the database instead of loading every request of the
+  period into memory. The numbers are the same.
+
 ### Fixed
 
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports

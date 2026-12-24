@@ -121,6 +121,11 @@ jobs:
           uv run localgate keys create --name ci-key
           uv run localgate keys list
 
+      - name: Daily usage totals on Postgres
+        env:
+          LOCALGATE_TEST_POSTGRES_URL: ${{ env.LOCALGATE_DATABASE_URL }}
+        run: uv run pytest -q tests/integration/test_daily_totals.py
+
   docker:
     runs-on: ubuntu-latest
     steps:
