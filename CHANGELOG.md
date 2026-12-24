@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `/v1/completions` streams its reply when a request sets `"stream": true`; it used to return one
+  JSON body. Failover, disconnects and token counts work as for a streamed chat.
+
 ## [1.2.0] — 2026-12-24
 
 ### Changed
