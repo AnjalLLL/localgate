@@ -100,6 +100,9 @@ curl http://localhost:8000/v1/completions \
   -d '{"model": "llama3", "prompt": "Once upon a time"}'
 ```
 
+With `"stream": true` it returns `text_completion` chunks as Server-Sent Events, terminated by
+`data: [DONE]`. Backend failures and token accounting work as for a streamed chat.
+
 ---
 
 ## `POST /v1/embeddings`

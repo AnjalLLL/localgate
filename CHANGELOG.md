@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `/v1/completions` streams its reply when a request sets `"stream": true`; it used to return one
+  JSON body. Failover, disconnects and token counts work as for a streamed chat.
 - `/v1/embeddings` accepts token ids as `input`, as LangChain's `OpenAIEmbeddings` sends them.
   They are read as `cl100k_base`.
 
