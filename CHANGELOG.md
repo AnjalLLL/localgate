@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
+  as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
+  several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
+
 ## [1.3.0] — 2026-12-25
 
 ### Added
