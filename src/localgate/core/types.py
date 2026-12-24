@@ -21,6 +21,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from localgate.core.token_counter import decode_tokens
+
 Role = Literal["system", "user", "assistant", "tool", "function"]
 
 
@@ -107,10 +109,21 @@ class EmbeddingsRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     model: str | None = None
-    input: str | list[str]
+    input: str | list[str] | list[int] | list[list[int]]
 
     def inputs(self) -> list[str]:
-        return [self.input] if isinstance(self.input, str) else list(self.input)
+        """The texts to embed. Token ids are decoded, because a local model has its
+        own tokenizer and couldn't use them."""
+        if isinstance(self.input, str):
+            return [self.input]
+        texts: list[str] = []
+        single: list[int] = []  # a flat list of ids is one text
+        for item in self.input:
+            if isinstance(item, int):
+                single.append(item)
+            else:
+                texts.append(item if isinstance(item, str) else decode_tokens(item))
+        return [decode_tokens(single)] if single else texts
 
 
 class Usage(BaseModel):
