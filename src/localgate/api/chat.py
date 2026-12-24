@@ -352,7 +352,11 @@ def _stream_and_record(
             cache.set(
                 key,
                 _synthesize_response(
-                    reply.text, model, reply.prompt_tokens, reply.completion_tokens
+                    reply.text,
+                    model,
+                    reply.prompt_tokens,
+                    reply.completion_tokens,
+                    reply.finish_reason,
                 ),
             )
         await _record_turn(
@@ -395,6 +399,8 @@ class StreamedReply:
     #: False when the client left or the backend failed before the end.
     complete: bool
     saw_tool_calls: bool
+    #: As the backend sent it, or None if it never did.
+    finish_reason: str | None
 
 
 async def relay_stream(
@@ -419,6 +425,7 @@ async def relay_stream(
     """
     assistant_text = ""
     saw_tool_calls = False
+    finish_reason: str | None = None
     finished = False
     current = 0
     counts: dict[str, Any] = {}  # the last chunk that carried a `usage` block
@@ -430,11 +437,11 @@ async def relay_stream(
                 try:
                     async for chunk in stream:
                         assistant_text += extract_delta(chunk)
-                        if not saw_tool_calls:
-                            choices = chunk.get("choices") or []
-                            delta = choices[0].get("delta") if choices else None
-                            if isinstance(delta, dict) and delta.get("tool_calls"):
-                                saw_tool_calls = True
+                        choice = (chunk.get("choices") or [{}])[0]
+                        finish_reason = choice.get("finish_reason") or finish_reason
+                        delta = choice.get("delta")
+                        if isinstance(delta, dict) and delta.get("tool_calls"):
+                            saw_tool_calls = True
                         if isinstance(chunk.get("usage"), dict):
                             counts = chunk
                         relayed = render(chunk)
@@ -487,6 +494,7 @@ async def relay_stream(
                             completion_tokens=count_tokens(assistant_text),
                             complete=False,
                             saw_tool_calls=saw_tool_calls,
+                            finish_reason=finish_reason,
                         )
                     )
                 )
@@ -501,6 +509,7 @@ async def relay_stream(
             completion_tokens=_reported(counts, "completion_tokens", count_tokens(assistant_text)),
             complete=True,
             saw_tool_calls=saw_tool_calls,
+            finish_reason=finish_reason,
         )
     )
 
@@ -620,7 +629,11 @@ def _reported(response: dict[str, Any], field: str, fallback: int) -> int:
 
 
 def _synthesize_response(
-    content: str, model: str, prompt_tokens: int, completion_tokens: int
+    content: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    finish_reason: str | None,
 ) -> dict[str, Any]:
     """Rebuild a non-streamed body from a stream we just relayed, so it can be cached."""
     return {
@@ -632,7 +645,7 @@ def _synthesize_response(
             {
                 "index": 0,
                 "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
+                "finish_reason": finish_reason or "stop",
             }
         ],
         "usage": {

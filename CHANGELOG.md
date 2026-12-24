@@ -22,6 +22,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
   requests fail with a 500.
+- A streamed chat reply that was cut off by `max_tokens` keeps its `finish_reason` (`length`) when
+  it is repeated from the prompt cache. The cached copy used to say `stop`.
 
 ## [1.2.0] — 2026-12-24
 

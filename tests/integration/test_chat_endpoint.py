@@ -302,3 +302,39 @@ async def test_streamed_reply_with_tool_calls_is_not_cached(client, auth_headers
 
     assert stream_calls == 2
     assert app.state.cache.stats()["entries"] == 0
+
+
+@pytest.mark.parametrize(("sent", "cached"), [("length", "length"), (None, "stop")])
+async def test_a_cached_stream_keeps_the_finish_reason_of_the_original(
+    client, auth_headers, app, sent, cached
+):
+    """A reply cut off by max_tokens must not look complete when it is repeated."""
+    app.state.settings.cache_enabled = True
+    stream_calls = 0
+
+    async def fake_stream(payload):
+        nonlocal stream_calls
+        stream_calls += 1
+        yield {"choices": [{"index": 0, "delta": {"content": "Once upon"}, "finish_reason": None}]}
+        yield {"choices": [{"index": 0, "delta": {}, "finish_reason": sent}]}
+        # The token counts come after the finish reason, in a chunk without choices.
+        yield {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 2}}
+
+    app.state.backend.chat_stream = fake_stream
+    body = {"model": "fake-model", "messages": [{"role": "user", "content": "tell me a story"}]}
+
+    async def streamed_finish_reason():
+        resp = await client.post(
+            "/v1/chat/completions", headers=auth_headers, json={**body, "stream": True}
+        )
+        data = [line[6:] for line in resp.text.splitlines() if line.startswith("data: ")]
+        assert data[-1] == "[DONE]"
+        return json.loads(data[-2])["choices"][0]["finish_reason"]
+
+    assert await streamed_finish_reason() == sent
+    assert await streamed_finish_reason() == cached
+
+    # The cached body also answers the same request without streaming.
+    whole = await client.post("/v1/chat/completions", headers=auth_headers, json=body)
+    assert whole.json()["choices"][0]["finish_reason"] == cached
+    assert stream_calls == 1
