@@ -60,7 +60,7 @@ saved. `GET /admin/config` always reports which one is actually in use.
 |---|---|---|
 | `LOCALGATE_MEMORY_ENABLED` | `true` | Master switch for retrieval and storage. |
 | `LOCALGATE_EMBEDDING_MODEL` | `nomic-embed-text` | Must be pulled on the backend. |
-| `LOCALGATE_CHUNK_SIZE` | `512` | Words per chunk. |
+| `LOCALGATE_CHUNK_SIZE` | `512` | Words per chunk. In text without spaces between words, such as Chinese, Japanese or Thai, each character counts as a word; in an unbroken run of more than 24 characters, such as minified code, every 8 do. |
 | `LOCALGATE_CHUNK_OVERLAP` | `50` | Words shared between adjacent chunks. Must be less than `CHUNK_SIZE`. |
 | `LOCALGATE_MAX_RETRIEVED_CHUNKS` | `5` | Top-K chunks injected per request. |
 | `LOCALGATE_MEMORY_MIN_SCORE` | `0.0` | Cosine-similarity floor for injecting a chunk. |

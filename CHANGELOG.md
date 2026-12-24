@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Split long Chinese, Japanese and Thai text, and long strings without spaces such as minified
+  code, into memory chunks; each used to become a single chunk of any length. Chunks also keep
+  the original newlines and indentation. `LOCALGATE_CHUNK_SIZE` is still measured in words, so
+  existing values need no change.
+
 ## [1.1.5] — 2026-12-24
 
 ### Fixed
