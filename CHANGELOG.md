@@ -22,6 +22,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
   requests fail with a 500.
+- `/v1/completions` returns the backend's `finish_reason`, so a reply cut off by `max_tokens` says
+  `length`. Without `"stream": true` it always said `stop`.
 
 ## [1.2.0] — 2026-12-24
 

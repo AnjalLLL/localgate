@@ -104,7 +104,8 @@ async def create_completion(
         return Response(status_code=499)
     latency_ms = int((time.perf_counter() - started) * 1000)
 
-    text = (response.get("choices") or [{}])[0].get("message", {}).get("content", "") or ""
+    first = (response.get("choices") or [{}])[0]
+    text = first.get("message", {}).get("content", "") or ""
     usage = response.get("usage") or {}
     prompt_tokens = int(usage.get("prompt_tokens") or count_tokens(prompt))
     completion_tokens = int(usage.get("completion_tokens") or count_tokens(text))
@@ -113,7 +114,7 @@ async def create_completion(
 
     return CompletionResponse(
         model=model,
-        choices=[CompletionChoice(text=text)],
+        choices=[CompletionChoice(text=text, finish_reason=first.get("finish_reason") or "stop")],
         usage=Usage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
