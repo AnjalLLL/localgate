@@ -687,10 +687,26 @@ def users_create(
 
 
 @users_app.command("list")
-def users_list() -> None:
+def users_list(
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
+) -> None:
     """List dashboard accounts."""
     settings = _settings()
     users = _run(_with_session(settings, lambda s: UserRepository(s).list_all()))
+    if as_json:
+        rows = [
+            {
+                "id": user.id,
+                "email": user.email,
+                "created_at": as_utc(user.created_at).isoformat(),
+                "last_login_at": (
+                    as_utc(user.last_login_at).isoformat() if user.last_login_at else None
+                ),
+            }
+            for user in users
+        ]
+        typer.echo(json.dumps(rows, indent=2))
+        return
     if not users:
         typer.echo("No accounts yet. Create one: localgate users create")
         return
@@ -843,12 +859,27 @@ def service_logs() -> None:
 @app.command()
 def audit(
     limit: int = typer.Option(30, "--limit", "-n", help="How many recent actions to show."),
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
 ) -> None:
     """Recent admin actions: keys created, changed, revealed or revoked; sign-ins; accounts."""
     from localgate.db.repositories.audit import AuditRepository  # noqa: PLC0415
 
     settings = _settings()
     events = _run(_with_session(settings, lambda s: AuditRepository(s).recent(limit)))
+    if as_json:
+        rows = [
+            {
+                "at": as_utc(event.at).isoformat(),
+                "actor": event.actor,
+                "action": event.action,
+                "target": event.target,
+                "details": event.details,
+                "ip": event.ip,
+            }
+            for event in events
+        ]
+        typer.echo(json.dumps(rows, indent=2))
+        return
     if not events:
         typer.echo("No admin actions recorded yet.")
         return
