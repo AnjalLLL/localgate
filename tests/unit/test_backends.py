@@ -60,6 +60,15 @@ def test_a_plugin_without_a_url_gets_its_own_default(monkeypatch):
     assert get_backend("plugin", "http://gpu:1").base_url == "http://gpu:1"
 
 
+def test_a_plugin_that_insists_on_a_url_is_told_there_is_none(monkeypatch):
+    class Plugin(FakeBackend):
+        def __init__(self, base_url: str) -> None:
+            self.base_url = base_url
+
+    monkeypatch.setitem(backends_module._registry, "plugin", Plugin)
+    assert get_backend("plugin", "").base_url == ""
+
+
 def test_a_plugin_can_register_a_backend():
     """Third parties add backends via the localgate.backends entry point; this is the
     same mechanism, exercised without installing a package."""

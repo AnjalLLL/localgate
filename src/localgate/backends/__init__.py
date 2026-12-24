@@ -89,10 +89,11 @@ def get_backend(
         )
 
     offered: dict[str, Any] = {"base_url": base_url, "timeout": timeout, "api_key": api_key}
-    if not base_url:
+    accepted = inspect.signature(backend_cls).parameters
+    url_param = accepted.get("base_url")
+    if not base_url and url_param and url_param.default is not inspect.Parameter.empty:
         # An empty URL means "yours": let the constructor's own default apply.
         del offered["base_url"]
-    accepted = inspect.signature(backend_cls).parameters
     kwargs = {k: v for k, v in offered.items() if k in accepted}
     return backend_cls(**kwargs)
 
