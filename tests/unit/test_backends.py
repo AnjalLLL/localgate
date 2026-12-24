@@ -14,12 +14,15 @@ import pytest
 from localgate.backends import available_backends, get_backend, register_backend
 from localgate.backends.base import InferenceBackend
 from localgate.backends.llamacpp import LlamaCppBackend
+from localgate.backends.lmstudio import LMStudioBackend
 from localgate.backends.ollama import OllamaBackend
 from localgate.backends.openai_compat import OpenAICompatBackend
 from localgate.backends.vllm import VLLMBackend
 
 
-@pytest.mark.parametrize("backend_type", ["ollama", "vllm", "llamacpp", "openai_compat", "fake"])
+@pytest.mark.parametrize(
+    "backend_type", ["ollama", "vllm", "llamacpp", "lmstudio", "openai_compat", "fake"]
+)
 def test_every_advertised_backend_can_actually_be_instantiated(backend_type):
     backend = get_backend(backend_type, "http://localhost:1234")
     assert isinstance(backend, InferenceBackend)
@@ -27,7 +30,7 @@ def test_every_advertised_backend_can_actually_be_instantiated(backend_type):
 
 @pytest.mark.parametrize(
     ("backend_cls", "expected_port"),
-    [(OllamaBackend, 11434), (VLLMBackend, 8000), (LlamaCppBackend, 8080)],
+    [(OllamaBackend, 11434), (VLLMBackend, 8000), (LlamaCppBackend, 8080), (LMStudioBackend, 1234)],
 )
 def test_backends_default_to_their_own_conventional_port(backend_cls, expected_port):
     assert str(expected_port) in backend_cls().base_url
@@ -40,7 +43,7 @@ def test_unknown_backend_names_the_ones_that_exist():
 
 
 def test_available_backends_lists_the_builtins():
-    assert {"ollama", "vllm", "llamacpp", "openai_compat"} <= set(available_backends())
+    assert {"ollama", "vllm", "llamacpp", "lmstudio", "openai_compat"} <= set(available_backends())
 
 
 def test_a_plugin_can_register_a_backend():

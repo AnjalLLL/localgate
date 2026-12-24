@@ -22,8 +22,8 @@ at startup rather than at the first request — see [Validation](#validation).
 
 | Setting | Default | Description |
 |---|---|---|
-| `LOCALGATE_BACKEND_TYPE` | `ollama` | `ollama`, `vllm`, `llamacpp`, `openai_compat`, or any installed plugin. `localgate backends` lists what's available. |
-| `LOCALGATE_BACKEND_URL` | `http://localhost:11434` | Where that backend listens. |
+| `LOCALGATE_BACKEND_TYPE` | `ollama` | `ollama`, `vllm`, `llamacpp`, `lmstudio`, `openai_compat`, or any installed plugin. `localgate backends` lists what's available. |
+| `LOCALGATE_BACKEND_URL` | `http://localhost:11434` | Where that backend listens. The default is Ollama's address, so set this too for any other backend, for example `http://localhost:1234` for LM Studio. |
 | `LOCALGATE_BACKEND_TIMEOUT` | `120` | Seconds to wait for a response. Raise it for large models on CPU. |
 | `LOCALGATE_BACKEND_API_KEY` | *(none)* | Sent as a bearer token to the backend, for upstreams that require their own auth. |
 | `LOCALGATE_DEFAULT_MODEL` | `llama3` | Used when a request names no model. |

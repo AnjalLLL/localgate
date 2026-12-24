@@ -135,8 +135,8 @@ part of it. See **[RAG Memory](docs/rag-memory.md)**.
 - **RAG memory** — automatic chunking, embedding, retrieval, and rolling summarization.
 - **Token accounting** — prompt/completion tokens per key, per model, over time.
 - **Any database** — SQLite with zero config; Postgres or Neon with one env var.
-- **Any backend** — Ollama, vLLM, llama.cpp, or any OpenAI-compatible server. Third parties
-  can add more via an entry point, no fork required.
+- **Any backend** — Ollama, vLLM, llama.cpp, LM Studio, or any OpenAI-compatible server. Third
+  parties can add more via an entry point, no fork required.
 - **Model aliasing** — map `fast` → `phi4-mini` and swap models without touching clients.
 - **Prompt caching** — opt-in; identical prompts skip inference entirely.
 - **Production-ready** — structured JSON logs with correlation IDs, Prometheus metrics,

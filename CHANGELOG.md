@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An `lmstudio` backend for LM Studio's local server (port 1234).
 - `localgate users list --json` and `localgate audit --json` print JSON for scripts.
 
 ### Fixed
