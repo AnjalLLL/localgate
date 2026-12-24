@@ -58,7 +58,7 @@ from localgate.db.repositories.embeddings import EmbeddingRepository
 from localgate.db.repositories.usage import UsageRepository
 from localgate.memory.chunker import chunk_text
 from localgate.memory.context_builder import build_augmented_messages
-from localgate.memory.embedder import embed_text
+from localgate.memory.embedder import embed_texts
 from localgate.memory.retriever import retrieve_relevant_context
 from localgate.memory.summarizer import maybe_summarize
 from localgate.web.research import Source, research, sources_message
@@ -531,9 +531,10 @@ async def _store_memory(
     """
     exchange = f"User: {user_text}\nAssistant: {assistant_text}"
     repo = EmbeddingRepository(session)
+    chunks = chunk_text(exchange, settings.chunk_size, settings.chunk_overlap)
     try:
-        for chunk in chunk_text(exchange, settings.chunk_size, settings.chunk_overlap):
-            vector = await embed_text(backend, chunk, settings.embedding_model)
+        vectors = await embed_texts(backend, chunks, settings.embedding_model)
+        for chunk, vector in zip(chunks, vectors, strict=True):
             await repo.add_chunk(session_id, api_key_id, chunk, vector)
     except httpx.HTTPError as exc:
         logger.warning(

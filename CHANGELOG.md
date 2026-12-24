@@ -10,6 +10,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - An `lmstudio` backend for LM Studio's local server (port 1234).
 
+### Changed
+
+- Send embeddings to the backend in batches of up to 32 texts, for `/v1/embeddings` and memory
+  writes, instead of one request per text. Ollama batches go to `/api/embed`, which shortens a
+  text that is too long for the model instead of returning an error. Backend plugins keep working
+  unchanged and can override `embed_many`.
+
 ### Fixed
 
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports

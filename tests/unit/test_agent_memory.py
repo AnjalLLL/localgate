@@ -152,6 +152,30 @@ async def test_record_turn_stores_memory_chunks_when_enabled(session_factory, se
     assert len(chunks) >= 1
 
 
+async def test_record_turn_embeds_a_long_turn_as_one_batch(session_factory, settings, backend):
+    settings.chunk_size, settings.chunk_overlap = 10, 0
+    async with session_factory() as db_session:
+        api_key_id = await get_or_create_local_agent_key_id(db_session, settings)
+    calls: list[list[str]] = []
+
+    async def embed_many(texts: list[str], model: str) -> list[list[float]]:
+        calls.append(texts)
+        return [await backend.embed(text, model) for text in texts]
+
+    backend.embed_many = embed_many
+    memory = AgentMemory(session_factory, backend, settings, "session-1", api_key_id)
+
+    await memory.record_turn(" ".join(f"word{n}" for n in range(40)), "noted")
+
+    async with session_factory() as db_session:
+        chunks = (await db_session.execute(select(MemoryChunk))).scalars().all()
+    assert len(calls) == 1
+    assert len(calls[0]) > 1
+    assert {c.content: c.embedding for c in chunks} == {
+        text: await backend.embed(text, "fake") for text in calls[0]
+    }
+
+
 async def test_record_turn_skips_memory_chunks_when_disabled(session_factory, settings, backend):
     settings.memory_enabled = False
     async with session_factory() as db_session:
