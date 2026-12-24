@@ -3,6 +3,7 @@
 import pytest
 
 from localgate.app import create_app
+from localgate.db.repositories.keys import APIKeyRepository
 
 # ------------------------------------------------------------------ health
 
@@ -413,6 +414,33 @@ async def test_export_returns_everything_but_the_secrets(
 
     assert "key_hash" not in body["api_keys"][0]
     assert "deadbeef" not in resp.text
+
+
+async def test_export_includes_each_keys_limits(client, admin_headers, db_session):
+    limits = {
+        "allowed_models": ["fake-model"],
+        "max_tokens": 256,
+        "token_quota": 5000,
+        "quota_period": "day",
+        "expires_at": "2099-01-01T00:00:00+00:00",
+        "max_concurrent": 2,
+        "store_conversations": False,
+        "network_access": "local",
+        "rate_limit_per_min": 7,
+    }
+    created = await client.post(
+        "/admin/keys", headers=admin_headers, json={"name": "limited", **limits}
+    )
+    assert created.status_code == 201, created.text
+
+    resp = await client.get("/admin/export", headers=admin_headers)
+    exported = next(k for k in resp.json()["api_keys"] if k["id"] == created.json()["id"])
+    assert {field: exported[field] for field in limits} == limits
+
+    row = await APIKeyRepository(db_session).get(exported["id"])
+    assert row is not None and row.key_ciphertext
+    assert "key_hash" not in exported and row.key_hash not in resp.text
+    assert "key_ciphertext" not in exported and row.key_ciphertext not in resp.text
 
 
 async def test_export_requires_admin(client):

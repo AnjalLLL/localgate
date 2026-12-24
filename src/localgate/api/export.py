@@ -1,7 +1,7 @@
 """``GET /admin/export`` — take all your data and leave.
 
 Nobody should feel locked into a self-hosted tool. This returns every row localgate
-holds — keys (metadata only), usage, conversations, summaries — as one JSON
+holds — keys (metadata and limits), usage, conversations, summaries — as one JSON
 document that can be archived, diffed, or loaded somewhere else.
 
 Key *hashes* and embedding vectors are excluded. The hashes are secret material
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate import __version__
 from localgate.api.deps import get_session, require_admin
+from localgate.core.key_policy import policy_dict
 from localgate.db.models import APIKey, ConversationMessage, ConversationSummary, UsageRecord
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_admin)])
@@ -43,7 +44,7 @@ async def export_all(session: AsyncSession = Depends(get_session)) -> JSONRespon
                 "name": k.name,
                 "key_prefix": k.key_prefix,
                 "revoked": k.revoked,
-                "rate_limit_per_min": k.rate_limit_per_min,
+                **policy_dict(k),
                 "created_at": k.created_at.isoformat(),
                 "last_used_at": k.last_used_at.isoformat() if k.last_used_at else None,
             }
