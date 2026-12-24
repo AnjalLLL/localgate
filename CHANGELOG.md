@@ -14,6 +14,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   existing values need no change.
 - Include each key's limits in `GET /admin/export`: allowed models, max tokens, token quota and
   period, expiry, max concurrency, conversation storage and network access.
+- Record the backend's own token counts for streamed chat replies, so quotas and usage reports
+  are exact. The estimate stays for backends that report no counts and for streams that are cut
+  off. A streamed reply that is repeated from the cache now counts its prompt tokens too.
 
 ## [1.1.5] — 2026-12-24
 

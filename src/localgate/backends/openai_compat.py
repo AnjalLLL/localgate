@@ -27,6 +27,10 @@ class OpenAICompatBackend(InferenceBackend):
     #: Path used by :meth:`embed`. Ollama overrides this with its native route.
     embeddings_path = "/v1/embeddings"
 
+    #: Whether streams ask for exact token counts. Turned off for a server that
+    #: rejects ``stream_options``, so only the first stream pays for finding out.
+    _asks_stream_usage = True
+
     def __init__(
         self,
         base_url: str | None = None,
@@ -45,24 +49,37 @@ class OpenAICompatBackend(InferenceBackend):
         return resp.json()  # type: ignore[no-any-return]
 
     async def chat_stream(self, request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        async with self._client.stream(
-            "POST", "/v1/chat/completions", json={**self._body(request), "stream": True}
-        ) as resp:
-            await _raise_for_stream_status(resp)
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[len("data:") :].strip()
-                if data == "[DONE]":
-                    break
-                if not data:
-                    continue
-                try:
-                    yield json.loads(data)
-                except json.JSONDecodeError:
-                    # One malformed frame shouldn't abort the whole stream: the
-                    # caller is better served by the tokens that do parse.
-                    continue
+        body = {**self._body(request), "stream": True}
+        bodies = [body]
+        options = body.get("stream_options") or {}
+        if (
+            self._asks_stream_usage
+            and isinstance(options, dict)
+            and not options.get("include_usage")
+        ):
+            bodies.insert(0, {**body, "stream_options": {**options, "include_usage": True}})
+        for attempt in bodies:
+            async with self._client.stream("POST", "/v1/chat/completions", json=attempt) as resp:
+                if attempt is not body and resp.status_code in (400, 422):
+                    continue  # possibly because of the field we added: try without it
+                await _raise_for_stream_status(resp)
+                if attempt is body and len(bodies) > 1:
+                    self._asks_stream_usage = False
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[len("data:") :].strip()
+                    if data == "[DONE]":
+                        break
+                    if not data:
+                        continue
+                    try:
+                        yield json.loads(data)
+                    except json.JSONDecodeError:
+                        # One malformed frame shouldn't abort the whole stream: the
+                        # caller is better served by the tokens that do parse.
+                        continue
+            return
 
     def _body(self, request: dict[str, Any]) -> dict[str, Any]:
         """The request as sent upstream. Generic servers get Ollama/Localgate-native
