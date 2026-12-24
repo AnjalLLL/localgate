@@ -6,10 +6,6 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-
-- An `lmstudio` backend for LM Studio's local server (port 1234).
-
 ### Changed
 
 - Send embeddings to the backend in batches of up to 32 texts, for `/v1/embeddings` and memory
@@ -17,11 +13,25 @@ project adheres to [Semantic Versioning](https://semver.org/).
   text that is too long for the model instead of returning an error. Backend plugins keep working
   unchanged and can override `embed_many`.
 
+## [1.2.0] — 2026-12-24
+
+### Changed
+
+- **`LOCALGATE_BACKEND_URL` no longer defaults to Ollama's address for every backend.** Without
+  it, `llamacpp` and `lmstudio` use their own default port and plugins use their own default.
+  `vllm` and `openai_compat` now need it and refuse to start without it. If you relied on one of
+  them reaching Ollama, set `LOCALGATE_BACKEND_URL=http://localhost:11434`.
+
+### Added
+
+- An `lmstudio` backend for LM Studio's local server (port 1234).
+
 ### Fixed
 
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports
   are exact. The estimate stays for backends that report no counts and for streams that are cut
   off. A streamed reply that is repeated from the cache now counts its prompt tokens too.
+  The old estimates were often too low, so keys with a token quota may reach it sooner.
 
 ## [1.1.6] — 2026-12-24
 

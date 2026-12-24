@@ -23,7 +23,7 @@ at startup rather than at the first request — see [Validation](#validation).
 | Setting | Default | Description |
 |---|---|---|
 | `LOCALGATE_BACKEND_TYPE` | `ollama` | `ollama`, `vllm`, `llamacpp`, `lmstudio`, `openai_compat`, or any installed plugin. `localgate backends` lists what's available. |
-| `LOCALGATE_BACKEND_URL` | `http://localhost:11434` | Where that backend listens. The default is Ollama's address, so set this too for any other backend, for example `http://localhost:1234` for LM Studio. |
+| `LOCALGATE_BACKEND_URL` | the backend's own | Where that backend listens. Default: `http://localhost:11434` for `ollama`, `http://localhost:8080` for `llamacpp`, `http://localhost:1234` for `lmstudio`. Required for `vllm` and `openai_compat`. |
 | `LOCALGATE_BACKEND_TIMEOUT` | `120` | Seconds to wait for a response. Raise it for large models on CPU. |
 | `LOCALGATE_BACKEND_API_KEY` | *(none)* | Sent as a bearer token to the backend, for upstreams that require their own auth. |
 | `LOCALGATE_DEFAULT_MODEL` | `llama3` | Used when a request names no model. |
@@ -189,6 +189,8 @@ version is the silent one. localgate refuses to start when:
 - `CHUNK_OVERLAP >= CHUNK_SIZE` — the chunking window would never advance;
 - `BACKEND_TYPE` (or a `BACKENDS` entry's `type`) names a backend that isn't installed
   (the error lists the ones that are);
+- `BACKEND_TYPE` is `vllm` or `openai_compat` and `BACKEND_URL` isn't set — these servers
+  usually listen on port 8000, which is also localgate's own;
 - the gateway would listen on a non-loopback address with the placeholder admin key;
 - `ADMIN_ALLOWED_NETWORKS` contains something that isn't a network;
 - `PORT` is outside 1–65535.
