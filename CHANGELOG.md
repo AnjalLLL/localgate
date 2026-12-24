@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-24
 
 ### Changed
 
@@ -22,6 +22,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Record the backend's own token counts for streamed chat replies, so quotas and usage reports
   are exact. The estimate stays for backends that report no counts and for streams that are cut
   off. A streamed reply that is repeated from the cache now counts its prompt tokens too.
+  The old estimates were often too low, so keys with a token quota may reach it sooner.
 
 ## [1.1.6] — 2026-12-24
 
