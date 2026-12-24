@@ -76,10 +76,14 @@ data: {"error": {"message": "Could not reach the inference backend...", "type": 
 data: [DONE]
 ```
 
-**Token accounting.** Non-streamed responses use the backend's own `usage` block, which
-was counted with the model's real tokenizer over the full augmented prompt. Streamed
-responses carry no usage block, so those counts are tiktoken's `cl100k_base`
-approximation — consistent, but not byte-exact for a Llama or Qwen tokenizer.
+**Token accounting.** Usage and quotas use the backend's own `usage` block, which was
+counted with the model's real tokenizer over the full augmented prompt. For streams,
+localgate asks an OpenAI-compatible backend for it (`stream_options.include_usage`). The
+extra chunk with the counts only reaches clients that asked for it themselves.
+
+If a backend reports no counts, or a stream is cut off before the end, localgate uses
+tiktoken's `cl100k_base` approximation — consistent, but not byte-exact for a Llama or
+Qwen tokenizer.
 
 ---
 

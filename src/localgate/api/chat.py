@@ -48,6 +48,7 @@ from localgate.core.streaming import (
     sse_error,
     sse_event,
     until_disconnected,
+    wants_stream_usage,
 )
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage
@@ -352,9 +353,11 @@ async def _stream_and_record(
     saw_tool_calls = False
     finished = False
     current = 0
+    counts: dict[str, Any] = {}  # the last chunk that carried a `usage` block
+    include_usage = wants_stream_usage(payload)
     stream = targets[0].backend.chat_stream(payload)
 
-    def record(text: str) -> Any:
+    def record(text: str, prompt_tokens: int, completion_tokens: int) -> Any:
         return _record_turn(
             session_factory=session_factory,
             backend=backend,
@@ -364,11 +367,8 @@ async def _stream_and_record(
             model=model,
             user_text=user_text,
             assistant_text=text,
-            # A streamed response carries no usage block, so these counts are
-            # tiktoken's approximation rather than the model's own tokenizer.
-            # Documented as such in docs/api-reference.md.
-            prompt_tokens=count_message_tokens(payload["messages"]),
-            completion_tokens=count_tokens(text),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             latency_ms=int((time.perf_counter() - started) * 1000),
             store_conversations=store_conversations,
         )
@@ -384,7 +384,11 @@ async def _stream_and_record(
                             delta = choices[0].get("delta") if choices else None
                             if isinstance(delta, dict) and delta.get("tool_calls"):
                                 saw_tool_calls = True
-                        yield sse_event(chunk)
+                        if isinstance(chunk.get("usage"), dict):
+                            counts = chunk
+                        relayed = chunk if include_usage else _without_unasked_usage(chunk)
+                        if relayed is not None:
+                            yield sse_event(relayed)
                     break
                 except FAILOVER_ERRORS:
                     # Unreachable before the first token: another backend can still
@@ -421,12 +425,36 @@ async def _stream_and_record(
         if not finished and assistant_text:
             # Cut short (client gone, or backend failed midway). Bill what was
             # generated. The surrounding task is being cancelled, so the write runs
-            # as its own task — awaiting it here would be cancelled with us.
-            _keep(asyncio.ensure_future(record(assistant_text)))
+            # as its own task — awaiting it here would be cancelled with us. The
+            # backend's counts arrive at the end, so this one is an estimate.
+            _keep(
+                asyncio.ensure_future(
+                    record(
+                        assistant_text,
+                        count_message_tokens(payload["messages"]),
+                        count_tokens(assistant_text),
+                    )
+                )
+            )
 
+    prompt_tokens = _reported(counts, "prompt_tokens", count_message_tokens(payload["messages"]))
+    completion_tokens = _reported(counts, "completion_tokens", count_tokens(assistant_text))
     if settings.cache_enabled and assistant_text and not saw_tool_calls:
-        cache.set(key, _synthesize_response(assistant_text, model))
-    await record(assistant_text)
+        cache.set(
+            key, _synthesize_response(assistant_text, model, prompt_tokens, completion_tokens)
+        )
+    await record(assistant_text, prompt_tokens, completion_tokens)
+
+
+def _without_unasked_usage(chunk: dict[str, Any]) -> dict[str, Any] | None:
+    """The chunk as a client that didn't ask for usage expects it.
+
+    localgate asks the backend for token counts on every stream. That adds a final
+    chunk with no choices, and on some servers `"usage": null` to all the others.
+    """
+    if chunk.get("usage") is None:
+        return {k: v for k, v in chunk.items() if k != "usage"}
+    return chunk if chunk.get("choices") else None
 
 
 #: Background writes started from cancelled streams, kept referenced until done.
@@ -525,15 +553,17 @@ def _reported(response: dict[str, Any], field: str, fallback: int) -> int:
 
     The backend counted with the model's real tokenizer, over the full augmented
     prompt including injected memory. tiktoken's cl100k_base is only a stand-in for
-    backends that report nothing.
+    backends that report nothing. Zero counts as nothing: the Ollama adapter fills
+    it in when the server sent no count.
     """
     value = (response.get("usage") or {}).get(field)
-    return int(value) if isinstance(value, int) else fallback
+    return value if isinstance(value, int) and value > 0 else fallback
 
 
-def _synthesize_response(content: str, model: str) -> dict[str, Any]:
+def _synthesize_response(
+    content: str, model: str, prompt_tokens: int, completion_tokens: int
+) -> dict[str, Any]:
     """Rebuild a non-streamed body from a stream we just relayed, so it can be cached."""
-    tokens = count_tokens(content)
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -546,7 +576,11 @@ def _synthesize_response(content: str, model: str) -> dict[str, Any]:
                 "finish_reason": "stop",
             }
         ],
-        "usage": {"prompt_tokens": 0, "completion_tokens": tokens, "total_tokens": tokens},
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
     }
 
 
