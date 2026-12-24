@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import ColumnElement, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.db.models import APIKey, UsageRecord
@@ -131,26 +131,39 @@ class UsageRepository:
         ]
 
     async def daily_totals(self, days: int = 14) -> list[dict]:
-        """Tokens per day, for the dashboard's usage-over-time chart.
-
-        Bucketing happens in Python rather than in SQL because date truncation is
-        spelled differently on SQLite (``strftime``) and Postgres (``date_trunc``),
-        and localgate has to run identically on both. At the volume this query
-        covers — a couple of weeks of requests from a self-hosted gateway — the
-        difference is not measurable.
+        """Tokens per UTC day, for the dashboard's usage-over-time chart. Days
+        without requests are left out.
         """
         since = datetime.now(timezone.utc) - timedelta(days=days)
-        stmt = select(UsageRecord).where(UsageRecord.created_at >= since)
-        records = (await self.session.execute(stmt)).scalars().all()
-
-        buckets: dict[str, dict[str, int]] = {}
-        for record in records:
-            day = record.created_at.date().isoformat()
-            bucket = buckets.setdefault(
-                day, {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}
+        stmt = (
+            select(
+                self._utc_day().label("day"),
+                func.coalesce(func.sum(UsageRecord.prompt_tokens), 0).label("prompt_tokens"),
+                func.coalesce(func.sum(UsageRecord.completion_tokens), 0).label(
+                    "completion_tokens"
+                ),
+                func.count(UsageRecord.id).label("requests"),
             )
-            bucket["prompt_tokens"] += record.prompt_tokens
-            bucket["completion_tokens"] += record.completion_tokens
-            bucket["requests"] += 1
+            .where(UsageRecord.created_at >= since)
+            .group_by("day")
+            .order_by("day")
+        )
+        return [
+            {
+                "date": row.day,
+                "prompt_tokens": int(row.prompt_tokens),
+                "completion_tokens": int(row.completion_tokens),
+                "requests": row.requests,
+            }
+            for row in await self.session.execute(stmt)
+        ]
 
-        return [{"date": day, **totals} for day, totals in sorted(buckets.items())]
+    def _utc_day(self) -> ColumnElement[str]:
+        """``created_at`` as a ``YYYY-MM-DD`` UTC day, which each database spells its own way.
+
+        Postgres converts a timestamp to the *session's* timezone before formatting
+        it, so it has to be told to use UTC. SQLite holds plain UTC text already.
+        """
+        if self.session.get_bind().dialect.name == "postgresql":
+            return func.to_char(func.timezone("UTC", UsageRecord.created_at), "YYYY-MM-DD")
+        return func.strftime("%Y-%m-%d", UsageRecord.created_at)
