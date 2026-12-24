@@ -16,10 +16,45 @@ def test_defaults_are_sensible():
 
 def test_env_var_override(monkeypatch):
     monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "vllm")
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://gpu:8000")
     monkeypatch.setenv("LOCALGATE_PORT", "9999")
     settings = Settings(_env_file=None)
     assert settings.backend_type == "vllm"
+    assert settings.backend_url == "http://gpu:8000"
     assert settings.port == 9999
+
+
+@pytest.mark.parametrize(
+    ("backend_type", "url"),
+    [
+        ("ollama", "http://localhost:11434"),
+        ("llamacpp", "http://localhost:8080"),
+        ("lmstudio", "http://localhost:1234"),
+        ("fake", ""),
+    ],
+)
+@pytest.mark.parametrize("unset", [None, ""], ids=["missing", "empty"])
+def test_without_a_url_each_backend_uses_its_own_address(monkeypatch, backend_type, url, unset):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", backend_type)
+    if unset is not None:
+        monkeypatch.setenv("LOCALGATE_BACKEND_URL", unset)
+    assert Settings(_env_file=None).backend_url == url
+
+
+@pytest.mark.parametrize("backend_type", ["vllm", "openai_compat", "localgate"])
+def test_a_backend_on_localgates_own_port_needs_a_url(backend_type):
+    """Port 8000 is where they usually listen, and where localgate does."""
+    with pytest.raises(ValidationError, match="needs LOCALGATE_BACKEND_URL"):
+        Settings(_env_file=None, backend_type=backend_type)
+    # Each entry of LOCALGATE_BACKENDS has its own URL.
+    pool = [{"name": "gpu", "type": backend_type, "url": "http://gpu:8000"}]
+    assert Settings(_env_file=None, backend_type=backend_type, backends=pool).backends
+
+
+def test_a_given_url_is_kept_for_every_backend():
+    for backend_type in ("ollama", "lmstudio", "openai_compat", "fake"):
+        settings = Settings(_env_file=None, backend_type=backend_type, backend_url="http://gpu:1")
+        assert settings.backend_url == "http://gpu:1"
 
 
 def test_constructor_kwargs_override_defaults():

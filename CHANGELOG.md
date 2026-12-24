@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`LOCALGATE_BACKEND_URL` no longer defaults to Ollama's address for every backend.** Without
+  it, `llamacpp` and `lmstudio` use their own default port and plugins use their own default.
+  `vllm` and `openai_compat` now need it and refuse to start without it. If you relied on one of
+  them reaching Ollama, set `LOCALGATE_BACKEND_URL=http://localhost:11434`.
+
 ### Added
 
 - An `lmstudio` backend for LM Studio's local server (port 1234).
