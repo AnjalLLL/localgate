@@ -408,13 +408,13 @@ def health() -> None:
 
     if backend_ok:
         typer.secho(
-            f"✓ backend  {settings.backend_type} at {settings.backend_url} "
+            f"✓ backend  {settings.backend_label} "
             f"({len(models)} model{'s' if len(models) != 1 else ''})",
             fg=typer.colors.GREEN,
         )
     else:
         typer.secho(
-            f"✗ backend  {settings.backend_type} at {settings.backend_url} is unreachable",
+            f"✗ backend  {settings.backend_label} is unreachable",
             fg=typer.colors.RED,
         )
         exit_code = 1
@@ -961,7 +961,7 @@ def doctor() -> None:
         db_source = "default (data_dir)"
     typer.echo(f"  database URL  {redact_database_url(db_url)}")
     typer.echo(f"  source        {db_source}")
-    typer.echo(f"  backend       {settings.backend_type} at {settings.backend_url}")
+    typer.echo(f"  backend       {settings.backend_label}")
 
     if settings.uses_insecure_admin_key:
         _check("admin key", "placeholder — run `localgate init` to generate a real one", warn=True)
@@ -1215,7 +1215,7 @@ def _choose_where_models_run(settings: Settings) -> tuple[str, str] | None:
     gateway someone shared? Returns the gateway's (url, key), or None for local."""
     typer.secho("Where should the models run?", bold=True)
     typer.echo(
-        f"  1. On this machine — {settings.backend_type} at {settings.backend_url} isn't "
+        f"  1. On this machine — {settings.backend_label} isn't "
         "answering yet (start it, e.g. `ollama serve`)"
     )
     typer.echo("  2. On a shared gateway — someone gave you an address and an API key")

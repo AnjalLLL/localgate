@@ -62,6 +62,11 @@ def available_backends() -> list[str]:
     return sorted(_discover())
 
 
+def default_base_url(backend_type: str) -> str:
+    """The address ``backend_type`` uses by default, or ``""`` if it declares none."""
+    return getattr(_discover().get(backend_type), "default_base_url", "")
+
+
 def get_backend(
     backend_type: str,
     base_url: str | None = None,
@@ -84,6 +89,9 @@ def get_backend(
         )
 
     offered: dict[str, Any] = {"base_url": base_url, "timeout": timeout, "api_key": api_key}
+    if not base_url:
+        # An empty URL means "yours": let the constructor's own default apply.
+        del offered["base_url"]
     accepted = inspect.signature(backend_cls).parameters
     kwargs = {k: v for k, v in offered.items() if k in accepted}
     return backend_cls(**kwargs)
@@ -93,6 +101,7 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "InferenceBackend",
     "available_backends",
+    "default_base_url",
     "get_backend",
     "register_backend",
 ]

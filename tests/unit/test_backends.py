@@ -11,13 +11,16 @@ import json
 import httpx
 import pytest
 
+from localgate import backends as backends_module
 from localgate.backends import available_backends, get_backend, register_backend
 from localgate.backends.base import InferenceBackend
+from localgate.backends.fake import FakeBackend
 from localgate.backends.llamacpp import LlamaCppBackend
 from localgate.backends.lmstudio import LMStudioBackend
 from localgate.backends.ollama import OllamaBackend
 from localgate.backends.openai_compat import OpenAICompatBackend
 from localgate.backends.vllm import VLLMBackend
+from localgate.config import Settings
 
 
 @pytest.mark.parametrize(
@@ -44,6 +47,17 @@ def test_unknown_backend_names_the_ones_that_exist():
 
 def test_available_backends_lists_the_builtins():
     assert {"ollama", "vllm", "llamacpp", "lmstudio", "openai_compat"} <= set(available_backends())
+
+
+def test_a_plugin_without_a_url_gets_its_own_default(monkeypatch):
+    class Plugin(FakeBackend):
+        def __init__(self, base_url: str = "http://plugin:9") -> None:
+            self.base_url = base_url
+
+    monkeypatch.setitem(backends_module._registry, "plugin", Plugin)
+    settings = Settings(_env_file=None, backend_type="plugin")
+    assert get_backend("plugin", settings.backend_url).base_url == "http://plugin:9"
+    assert get_backend("plugin", "http://gpu:1").base_url == "http://gpu:1"
 
 
 def test_a_plugin_can_register_a_backend():

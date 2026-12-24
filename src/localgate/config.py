@@ -45,6 +45,11 @@ DEFAULT_ADMIN_NETWORKS = (
 )
 
 
+#: Backends whose usual port, 8000, is also localgate's own. Falling back to it could
+#: point the gateway at itself, so these need an explicit URL.
+_NEEDS_BACKEND_URL = frozenset({"vllm", "openai_compat", "localgate"})
+
+
 class BackendSpec(BaseModel):
     """One inference server in `LOCALGATE_BACKENDS` (several GPUs or machines)."""
 
@@ -313,6 +318,33 @@ class Settings(BaseSettings):
                 "chunking would not terminate."
             )
         return value
+
+    @model_validator(mode="after")
+    def _backend_url_matches_its_type(self) -> Settings:
+        """Without a URL, use the chosen backend's own address, not Ollama's."""
+        # With LOCALGATE_BACKENDS every entry has its own URL and this one is unused.
+        url_given = self.backend_url and "backend_url" in self.model_fields_set
+        if url_given or self.backends:
+            return self
+        if self.backend_type in _NEEDS_BACKEND_URL:
+            raise ValueError(
+                f"LOCALGATE_BACKEND_TYPE is {self.backend_type!r}, which needs "
+                "LOCALGATE_BACKEND_URL: set it to the address of your server, for example "
+                "http://localhost:8001. There is no default, because such servers usually "
+                "listen on port 8000, which is also localgate's own."
+            )
+        # Imported here: loading the backends is only needed when no URL is set.
+        from localgate.backends import default_base_url  # noqa: PLC0415
+
+        self.backend_url = default_base_url(self.backend_type)
+        return self
+
+    @property
+    def backend_label(self) -> str:
+        """The backend as messages name it. Some, like `fake`, have no address."""
+        if not self.backend_url:
+            return self.backend_type
+        return f"{self.backend_type} at {self.backend_url}"
 
     @model_validator(mode="after")
     def _production_is_actually_safe(self) -> Settings:
