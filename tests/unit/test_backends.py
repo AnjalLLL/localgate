@@ -130,6 +130,64 @@ async def test_chat_stream_parses_sse_and_stops_at_done():
     await backend.aclose()
 
 
+def _stream_server(reject: str | None = None) -> tuple[OpenAICompatBackend, list[dict]]:
+    """A server that reports usage when asked, or answers 400 to requests with ``reject``."""
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)
+        seen.append(sent)
+        if reject in sent:
+            return httpx.Response(400, text=f"unknown field: {reject}")
+        body = 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'
+        if (sent.get("stream_options") or {}).get("include_usage"):
+            body += 'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1}}\n\n'
+        return httpx.Response(200, text=body + "data: [DONE]\n\n")
+
+    backend = OpenAICompatBackend("http://test")
+    backend._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://test"
+    )
+    return backend, seen
+
+
+async def test_chat_stream_asks_for_usage_and_keeps_the_callers_own_stream_options():
+    backend, seen = _stream_server()
+    request = {"model": "m", "messages": [], "stream_options": {"continuous_usage_stats": False}}
+
+    chunks = [chunk async for chunk in backend.chat_stream(request)]
+
+    assert chunks[-1]["usage"] == {"prompt_tokens": 3, "completion_tokens": 1}
+    assert [r["stream_options"] for r in seen] == [
+        {"continuous_usage_stats": False, "include_usage": True}
+    ]
+    assert request["stream_options"] == {"continuous_usage_stats": False}
+    await backend.aclose()
+
+
+async def test_a_server_that_rejects_stream_options_still_streams_and_is_asked_once():
+    backend, seen = _stream_server(reject="stream_options")
+
+    for _ in range(2):
+        chunks = [c async for c in backend.chat_stream({"model": "m", "messages": []})]
+        assert [c["choices"][0]["delta"]["content"] for c in chunks] == ["hi"]
+
+    assert ["stream_options" in r for r in seen] == [True, False, False]
+    await backend.aclose()
+
+
+async def test_a_bad_request_is_still_reported_and_does_not_stop_asking_for_usage():
+    backend, seen = _stream_server(reject="bogus")
+
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        [c async for c in backend.chat_stream({"model": "m", "messages": [], "bogus": 1})]
+    assert "unknown field: bogus" in exc.value.response.text
+
+    [c async for c in backend.chat_stream({"model": "m", "messages": []})]
+    assert "stream_options" in seen[-1]
+    await backend.aclose()
+
+
 async def test_a_malformed_frame_does_not_kill_the_whole_stream():
     """The caller is better served by the tokens that do parse than by an abort."""
     body = (

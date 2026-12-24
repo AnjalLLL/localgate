@@ -66,6 +66,12 @@ def sse_error(message: str, error_type: str = "backend_error") -> str:
     return sse_event({"error": {"message": message, "type": error_type}})
 
 
+def wants_stream_usage(request: dict[str, Any]) -> bool:
+    """Whether the request itself asks for a final chunk with token counts."""
+    options = request.get("stream_options")
+    return isinstance(options, dict) and bool(options.get("include_usage"))
+
+
 def extract_delta(chunk: dict[str, Any]) -> str:
     """Pull the incremental text out of a streaming chunk.
 
