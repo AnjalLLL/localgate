@@ -6,6 +6,7 @@ the server won't start. These tests drive it the same way, against a temp databa
 """
 
 import json
+from datetime import datetime
 
 import pytest
 from typer.testing import CliRunner
@@ -265,6 +266,23 @@ def test_users_create_list_passwd_delete(env):
     assert "No accounts yet" in runner.invoke(app, ["users", "list"]).stdout
 
 
+def test_users_list_as_json_never_includes_the_password_hash(env):
+    runner.invoke(app, ["db", "upgrade"])
+    empty = runner.invoke(app, ["users", "list", "--json"])
+    assert empty.exit_code == 0, empty.output
+    assert json.loads(empty.stdout) == []
+
+    runner.invoke(
+        app,
+        ["users", "create", "--email", "ana@example.com"],
+        input="correct horse\ncorrect horse\n",
+    )
+    (user,) = json.loads(runner.invoke(app, ["users", "list", "--json"]).stdout)
+    assert set(user) == {"id", "email", "created_at", "last_login_at"}
+    assert user["email"] == "ana@example.com"
+    assert user["last_login_at"] is None
+
+
 def test_users_create_rejects_a_short_password(env):
     result = runner.invoke(
         app,
@@ -368,6 +386,30 @@ def test_account_changes_from_the_cli_are_audited(env):
     lines = result.stdout.splitlines()
     assert "user.deleted ana@example.com" in lines[0] and "cli" in lines[0]
     assert "user.created ana@example.com" in lines[1]
+
+
+def test_audit_as_json(env):
+    runner.invoke(app, ["db", "upgrade"])
+    empty = runner.invoke(app, ["audit", "--json"])
+    assert empty.exit_code == 0, empty.output
+    assert json.loads(empty.stdout) == []
+
+    runner.invoke(
+        app,
+        ["users", "create", "--email", "ana@example.com"],
+        input="correct horse\ncorrect horse\n",
+    )
+    runner.invoke(app, ["users", "delete", "ana@example.com"])
+    events = json.loads(runner.invoke(app, ["audit", "--json"]).stdout)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "user.deleted", "ana@example.com"),
+        ("cli", "user.created", "ana@example.com"),
+    ]
+    assert set(events[0]) == {"at", "actor", "action", "target", "details", "ip"}
+    assert datetime.fromisoformat(events[0]["at"]).tzinfo is not None
+
+    latest = json.loads(runner.invoke(app, ["audit", "--json", "--limit", "1"]).stdout)
+    assert latest == events[:1]
 
 
 def test_serve_shares_by_default_and_local_keeps_it_here(fresh, monkeypatch):

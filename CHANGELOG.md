@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `localgate users list --json` and `localgate audit --json` print JSON for scripts.
+
 ### Fixed
 
 - Split long Chinese, Japanese and Thai text, and long strings without spaces such as minified
