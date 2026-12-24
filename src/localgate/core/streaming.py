@@ -5,7 +5,7 @@ The wire format is fixed by what OpenAI clients expect: each chunk is a line
 literal sentinel ``data: [DONE]``. Clients block waiting for that sentinel, so
 every exit path a client can still see — success, backend failure — has to emit
 it. (When the client itself disconnected there is no one to send it to; the
-stream then closes its upstream request instead, see `api/chat.py`.)
+stream then closes its upstream request instead, see `relay_stream` in `api/chat.py`.)
 
 `until_disconnected` does the same for non-streaming calls: a client that gives
 up on a long generation shouldn't keep the GPU busy producing it.

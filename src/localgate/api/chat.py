@@ -21,7 +21,8 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -325,7 +326,7 @@ async def _augment_with_memory(
     return build_augmented_messages(messages, retrieved, summary.content if summary else None)
 
 
-async def _stream_and_record(
+def _stream_and_record(
     lease: Lease,
     targets: list[PooledBackend],
     per_key_limit: int | None,
@@ -343,7 +344,74 @@ async def _stream_and_record(
     session_factory: async_sessionmaker[AsyncSession],
     web: dict[str, Any] | None = None,
 ) -> AsyncIterator[str]:
-    """Relay the backend's stream to the client, then persist the completed turn.
+    """Relay the backend's stream to the client, then persist the turn."""
+    include_usage = wants_stream_usage(payload)
+
+    async def record(reply: StreamedReply) -> None:
+        if settings.cache_enabled and reply.complete and reply.text and not reply.saw_tool_calls:
+            cache.set(
+                key,
+                _synthesize_response(
+                    reply.text, model, reply.prompt_tokens, reply.completion_tokens
+                ),
+            )
+        await _record_turn(
+            session_factory=session_factory,
+            backend=backend,
+            settings=settings,
+            api_key_id=api_key_id,
+            session_id=session_id,
+            model=model,
+            user_text=user_text,
+            assistant_text=reply.text,
+            prompt_tokens=reply.prompt_tokens,
+            completion_tokens=reply.completion_tokens,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            store_conversations=store_conversations,
+        )
+
+    trailer = None
+    if web is not None:
+        trailer = {"object": "chat.completion.chunk", "choices": [], "localgate": web}
+    return relay_stream(
+        lease=lease,
+        targets=targets,
+        per_key_limit=per_key_limit,
+        api_key_id=api_key_id,
+        payload=payload,
+        render=lambda chunk: chunk if include_usage else _without_unasked_usage(chunk),
+        record=record,
+        trailer=trailer,
+    )
+
+
+@dataclass(frozen=True)
+class StreamedReply:
+    """What a stream produced, for the route to record."""
+
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+    #: False when the client left or the backend failed before the end.
+    complete: bool
+    saw_tool_calls: bool
+
+
+async def relay_stream(
+    *,
+    lease: Lease,
+    targets: list[PooledBackend],
+    per_key_limit: int | None,
+    api_key_id: str,
+    payload: dict[str, Any],
+    render: Callable[[dict[str, Any]], dict[str, Any] | None],
+    record: Callable[[StreamedReply], Coroutine[Any, Any, None]],
+    trailer: dict[str, Any] | None = None,
+) -> AsyncIterator[str]:
+    """Relay a backend's chat stream as server-sent events, then ``record`` the reply.
+
+    ``render`` turns each backend chunk into the one the client gets, or None for
+    nothing. ``trailer`` is sent after the last one.
 
     If the client disconnects mid-stream, the `finally` closes the upstream
     request — so the GPU stops generating for nobody — frees the inference slot,
@@ -354,24 +422,7 @@ async def _stream_and_record(
     finished = False
     current = 0
     counts: dict[str, Any] = {}  # the last chunk that carried a `usage` block
-    include_usage = wants_stream_usage(payload)
     stream = targets[0].backend.chat_stream(payload)
-
-    def record(text: str, prompt_tokens: int, completion_tokens: int) -> Any:
-        return _record_turn(
-            session_factory=session_factory,
-            backend=backend,
-            settings=settings,
-            api_key_id=api_key_id,
-            session_id=session_id,
-            model=model,
-            user_text=user_text,
-            assistant_text=text,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            latency_ms=int((time.perf_counter() - started) * 1000),
-            store_conversations=store_conversations,
-        )
 
     try:
         try:
@@ -386,7 +437,7 @@ async def _stream_and_record(
                                 saw_tool_calls = True
                         if isinstance(chunk.get("usage"), dict):
                             counts = chunk
-                        relayed = chunk if include_usage else _without_unasked_usage(chunk)
+                        relayed = render(chunk)
                         if relayed is not None:
                             yield sse_event(relayed)
                     break
@@ -412,8 +463,8 @@ async def _stream_and_record(
             yield DONE
             return
 
-        if web is not None:
-            yield sse_event({"object": "chat.completion.chunk", "choices": [], "localgate": web})
+        if trailer is not None:
+            yield sse_event(trailer)
         yield DONE
         finished = True
     finally:
@@ -430,20 +481,28 @@ async def _stream_and_record(
             _keep(
                 asyncio.ensure_future(
                     record(
-                        assistant_text,
-                        count_message_tokens(payload["messages"]),
-                        count_tokens(assistant_text),
+                        StreamedReply(
+                            text=assistant_text,
+                            prompt_tokens=count_message_tokens(payload["messages"]),
+                            completion_tokens=count_tokens(assistant_text),
+                            complete=False,
+                            saw_tool_calls=saw_tool_calls,
+                        )
                     )
                 )
             )
 
-    prompt_tokens = _reported(counts, "prompt_tokens", count_message_tokens(payload["messages"]))
-    completion_tokens = _reported(counts, "completion_tokens", count_tokens(assistant_text))
-    if settings.cache_enabled and assistant_text and not saw_tool_calls:
-        cache.set(
-            key, _synthesize_response(assistant_text, model, prompt_tokens, completion_tokens)
+    await record(
+        StreamedReply(
+            text=assistant_text,
+            prompt_tokens=_reported(
+                counts, "prompt_tokens", count_message_tokens(payload["messages"])
+            ),
+            completion_tokens=_reported(counts, "completion_tokens", count_tokens(assistant_text)),
+            complete=True,
+            saw_tool_calls=saw_tool_calls,
         )
-    await record(assistant_text, prompt_tokens, completion_tokens)
+    )
 
 
 def _without_unasked_usage(chunk: dict[str, Any]) -> dict[str, Any] | None:
