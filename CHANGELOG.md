@@ -12,6 +12,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   JSON body. Failover, disconnects and token counts work as for a streamed chat.
 - `/v1/embeddings` accepts token ids as `input`, as LangChain's `OpenAIEmbeddings` sends them.
   They are read as `cl100k_base`.
+- A [CLI reference](docs/cli.md) with every command, its main options and an example.
 
 ### Changed
 
