@@ -33,6 +33,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   requests fail with a 500.
 - When a client leaves a streamed reply, the backend is now always told to stop at once. If the
   client left while a chunk was being sent, the model could keep generating for a while.
+- A streamed chat reply that was cut off by `max_tokens` keeps its `finish_reason` (`length`) when
+  it is repeated from the prompt cache. The cached copy used to say `stop`.
 
 ## [1.2.0] — 2026-12-24
 
