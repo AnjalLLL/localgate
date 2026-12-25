@@ -6,10 +6,13 @@ the server won't start. These tests drive it the same way, against a temp databa
 """
 
 import json
+import os
 from datetime import datetime
+from unittest import mock
 
 import pytest
 from typer.testing import CliRunner
+from uvicorn.importer import import_from_string
 
 from localgate.cli import app
 
@@ -453,6 +456,58 @@ def test_serve_public_opens_a_tunnel_and_tells_the_app(fresh, monkeypatch):
     assert seen[0].public_url == "https://quiet-forest.trycloudflare.com"
     assert seen[0].behind_tunnel is True
     assert stopped == [True]  # the tunnel closes with the server
+
+
+@pytest.fixture
+def child_apps(monkeypatch):
+    """What `serve` hands to uvicorn, with the app a child process would build from it.
+
+    uvicorn only reloads (or runs workers) when it gets an import string. The child has
+    nothing but that string and the environment, so an option missing there is lost.
+    """
+    started: list[tuple[dict, object]] = []
+
+    def run(target, **kwargs):
+        assert isinstance(target, str), "uvicorn exits with code 3 when it gets an app object"
+        assert kwargs["factory"] is True
+        started.append((kwargs, import_from_string(target)().state.settings))
+
+    monkeypatch.setattr("uvicorn.run", run)
+    monkeypatch.setattr("localgate.cli.share_urls", lambda port, public_url=None: [])
+    with mock.patch.dict(os.environ):  # `serve` sets variables for the child
+        yield started
+
+
+@pytest.mark.parametrize(
+    ("option", "host", "announced"), [("--share", "0.0.0.0", True), ("--local", "127.0.0.1", False)]
+)
+def test_serve_reload_keeps_the_options_in_the_child(fresh, child_apps, option, host, announced):
+    result = runner.invoke(app, ["serve", "--reload", option, "--port", "9000"])
+    assert result.exit_code == 0, result.output
+    ((kwargs, settings),) = child_apps
+    assert kwargs["reload"] is True
+    assert (kwargs["host"], kwargs["port"]) == (host, 9000)
+    assert settings.port == 9000
+    assert settings.discovery_enabled is announced
+
+
+def test_serve_reload_tells_the_child_about_the_tunnel(fresh, child_apps, monkeypatch):
+    tunnel = mock.Mock(url="https://quiet-forest.trycloudflare.com")
+    monkeypatch.setattr("localgate.cli._start_tunnel", lambda port: tunnel)
+    result = runner.invoke(app, ["serve", "--reload", "--local", "--public"])
+    assert result.exit_code == 0, result.output
+    ((_, settings),) = child_apps
+    assert settings.public_url == tunnel.url
+    assert settings.behind_tunnel is True
+    tunnel.stop.assert_called_once()  # it closes with the server
+
+
+def test_serve_workers_know_the_port_they_are_on(fresh, child_apps):
+    result = runner.invoke(app, ["serve", "--local", "--workers", "2", "--port", "9000"])
+    assert result.exit_code == 0, result.output
+    ((kwargs, settings),) = child_apps
+    assert kwargs["workers"] == 2
+    assert settings.port == 9000
 
 
 def test_keys_can_be_limited_to_a_network(env):

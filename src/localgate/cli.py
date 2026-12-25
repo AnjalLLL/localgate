@@ -287,7 +287,8 @@ def serve(
         if forwarded_allow_ips is not None:
             common["forwarded_allow_ips"] = forwarded_allow_ips
 
-    if reload or workers <= 1:
+    discovery_enabled = settings.discovery_enabled or not is_loopback_host(bind_host)
+    if workers <= 1 and not reload:
         # Single-process: pass the app object directly so uvicorn runs in-process
         # rather than forking a supervisor that exits immediately after handing off.
         from localgate.app import create_app  # noqa: PLC0415
@@ -297,7 +298,7 @@ def serve(
         app_settings = settings.model_copy(
             update={
                 "port": bind_port,
-                "discovery_enabled": settings.discovery_enabled or not is_loopback_host(bind_host),
+                "discovery_enabled": discovery_enabled,
                 "public_url": public_url,
                 "behind_tunnel": tunnel is not None,
             }
@@ -306,18 +307,27 @@ def serve(
         if tunnel is not None:
             application.state.initial_tunnel = tunnel  # the dashboard can switch it off
         try:
-            uvicorn.run(application, reload=reload, **common)
+            uvicorn.run(application, **common)
         finally:
             if tunnel is not None:
                 tunnel.stop()
     else:
-        # Multi-worker: must use a string import path + factory so each worker
-        # forks and calls create_app() independently — settings travel as env vars.
+        # Multi-worker or reload: must use a string import path + factory so each child
+        # process calls create_app() itself — settings travel as env vars.
+        os.environ["LOCALGATE_PORT"] = str(bind_port)
+        if reload:  # one server process, so one announcement; workers would each make their own
+            os.environ["LOCALGATE_DISCOVERY_ENABLED"] = str(discovery_enabled).lower()
         if tunnel is not None:
             os.environ["LOCALGATE_PUBLIC_URL"] = tunnel.url
             os.environ["LOCALGATE_BEHIND_TUNNEL"] = "true"
         try:
-            uvicorn.run("localgate.app:create_app", factory=True, workers=workers, **common)
+            uvicorn.run(
+                "localgate.app:create_app",
+                factory=True,
+                reload=reload,
+                workers=workers,
+                **common,
+            )
         finally:
             if tunnel is not None:
                 tunnel.stop()
