@@ -35,6 +35,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   client left while a chunk was being sent, the model could keep generating for a while.
 - A streamed chat reply that was cut off by `max_tokens` keeps its `finish_reason` (`length`) when
   it is repeated from the prompt cache. The cached copy used to say `stop`.
+- `/v1/completions` returns the backend's `finish_reason`, so a reply cut off by `max_tokens` says
+  `length`. Without `"stream": true` it always said `stop`.
 
 ## [1.2.0] — 2026-12-24
 

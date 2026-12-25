@@ -1,0 +1,29 @@
+"""``/v1/completions`` answered as one JSON body. Streaming is in test_stream_completions.py."""
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("sent", "returned"),
+    [
+        ({"finish_reason": "length"}, "length"),
+        ({"finish_reason": None}, "stop"),
+        ({}, "stop"),
+    ],
+)
+async def test_the_backends_finish_reason_is_returned(app, client, auth_headers, sent, returned):
+    """Without it, a client can't tell that max_tokens cut the text off."""
+
+    async def chat(request):
+        return {"choices": [{"index": 0, "message": {"content": "Once upon"}, **sent}]}
+
+    app.state.backend.chat = chat
+    resp = await client.post(
+        "/v1/completions",
+        headers=auth_headers,
+        json={"model": "fake-model", "prompt": "tell me a story", "max_tokens": 2},
+    )
+
+    assert resp.status_code == 200
+    [choice] = resp.json()["choices"]
+    assert choice == {"index": 0, "text": "Once upon", "finish_reason": returned}
