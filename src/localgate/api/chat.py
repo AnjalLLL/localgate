@@ -45,6 +45,7 @@ from localgate.core.scheduler import Lease
 from localgate.core.streaming import (
     DONE,
     ClientGone,
+    ClosingStreamingResponse,
     extract_delta,
     sse_error,
     sse_event,
@@ -165,7 +166,7 @@ async def chat_completions(
 
     if body.stream:
         lease = await targets[0].scheduler.acquire(api_key.id, api_key.max_concurrent)
-        return StreamingResponse(
+        return ClosingStreamingResponse(
             _stream_and_record(
                 lease=lease,
                 targets=targets,
