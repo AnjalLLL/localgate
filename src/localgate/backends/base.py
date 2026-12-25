@@ -33,6 +33,14 @@ class InferenceBackend(ABC):
     async def embed(self, text: str, model: str) -> list[float]:
         """Return an embedding vector for ``text``."""
 
+    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+        """Return one embedding vector per text, in the order given.
+
+        The base implementation embeds them one at a time, so a backend only has to
+        implement :meth:`embed`. Servers that take a list in one request override this.
+        """
+        return [await self.embed(text, model) for text in texts]
+
     @abstractmethod
     async def list_models(self) -> list[str]:
         """Return the model names this backend can currently serve."""

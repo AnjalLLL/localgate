@@ -12,6 +12,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Configuration: configuration.md
+  - CLI reference: cli.md
   - API reference: api-reference.md
   - Architecture: architecture.md
   - Database setup: database-setup.md

@@ -248,6 +248,8 @@ reach.
 
 ## CLI
 
+The common commands. **[CLI reference](docs/cli.md)** covers every command and its main options.
+
 ```bash
 localgate init                           # first-time setup: config dir, admin key, migrations
 localgate doctor                         # diagnose your installation (paths, DB, network exposure)

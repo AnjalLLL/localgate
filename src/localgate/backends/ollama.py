@@ -11,7 +11,9 @@ translated to and from the OpenAI shape here, invisibly to callers. Embeddings
 are the one exception: Ollama's ``/v1/embeddings`` shim has been less reliable
 across releases than its native ``/api/embeddings``, so this backend uses the
 native route, which takes ``prompt`` and returns a bare ``embedding`` rather
-than OpenAI's ``input``/``data[]`` shape.
+than OpenAI's ``input``/``data[]`` shape. That route takes one text at a time, so
+several go to ``/api/embed``. The two may scale a vector differently, which doesn't
+matter for stored memory: it is compared by cosine similarity.
 """
 
 from __future__ import annotations
@@ -223,6 +225,15 @@ class OllamaBackend(OpenAICompatBackend):
         resp = await self._client.post("/api/embeddings", json={"model": model, "prompt": text})
         resp.raise_for_status()
         return resp.json()["embedding"]  # type: ignore[no-any-return]
+
+    #: Ollama versions without ``/api/embed`` answer 404. So does a missing model, and
+    #: then :meth:`embed` reports it.
+    _batch_refused = frozenset({404})
+
+    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+        return await self._embed_batches(
+            "/api/embed", texts, model, lambda body: body["embeddings"]
+        )
 
     async def list_models_detailed(self) -> list[dict[str, Any]]:
         """Ollama's native ``/api/tags`` — unlike the OpenAI-compat ``/v1/models``
