@@ -23,7 +23,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.background import BackgroundTask
 
@@ -36,6 +36,7 @@ from localgate.core.model_info import apply_default_num_ctx
 from localgate.core.scheduler import Lease
 from localgate.core.streaming import (
     ClientGone,
+    ClosingStreamingResponse,
     extract_delta,
     until_disconnected,
     wants_stream_usage,
@@ -76,7 +77,7 @@ async def create_completion(
 
     if body.stream:
         lease = await targets[0].scheduler.acquire(api_key.id, api_key.max_concurrent)
-        return StreamingResponse(
+        return ClosingStreamingResponse(
             _stream_completion(
                 lease=lease,
                 targets=targets,

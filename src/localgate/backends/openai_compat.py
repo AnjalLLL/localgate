@@ -10,12 +10,17 @@ than by reimplementing HTTP.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
 
 from localgate.backends.base import InferenceBackend
+
+#: Most texts sent in one embeddings request. Servers cap this (Hugging Face's
+#: text-embeddings-inference at 32 by default), and the whole batch has to finish
+#: within one request timeout.
+EMBED_BATCH_SIZE = 32
 
 
 class OpenAICompatBackend(InferenceBackend):
@@ -27,9 +32,20 @@ class OpenAICompatBackend(InferenceBackend):
     #: Path used by :meth:`embed`. Ollama overrides this with its native route.
     embeddings_path = "/v1/embeddings"
 
+    #: Statuses that may mean "not as a batch": the texts are then sent one by one,
+    #: which either works or gives the error for the text that caused it.
+    _batch_refused = frozenset({400, 413, 422})
+
     #: Whether streams ask for exact token counts. Turned off for a server that
     #: rejects ``stream_options``, so only the first stream pays for finding out.
     _asks_stream_usage = True
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Keep a plugin's own ``embed`` in charge: one written before
+        :meth:`embed_many` existed would otherwise be bypassed for every batch."""
+        super().__init_subclass__(**kwargs)
+        if "embed" in vars(cls) and "embed_many" not in vars(cls):
+            cls.embed_many = InferenceBackend.embed_many  # type: ignore[method-assign]
 
     def __init__(
         self,
@@ -91,6 +107,29 @@ class OpenAICompatBackend(InferenceBackend):
         resp.raise_for_status()
         return resp.json()["data"][0]["embedding"]  # type: ignore[no-any-return]
 
+    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+        return await self._embed_batches(self.embeddings_path, texts, model, _openai_vectors)
+
+    async def _embed_batches(
+        self,
+        path: str,
+        texts: list[str],
+        model: str,
+        read_vectors: Callable[[dict[str, Any]], list[list[float]]],
+    ) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_BATCH_SIZE):
+            batch = texts[start : start + EMBED_BATCH_SIZE]
+            resp = await self._client.post(path, json={"model": model, "input": batch})
+            found: list[list[float]] = []
+            if resp.status_code not in self._batch_refused:
+                resp.raise_for_status()
+                found = read_vectors(resp.json())
+            if len(found) != len(batch):  # refused, or the server only read one text
+                found = await super().embed_many(batch, model)
+            vectors.extend(found)
+        return vectors
+
     async def list_models(self) -> list[str]:
         resp = await self._client.get("/v1/models")
         resp.raise_for_status()
@@ -111,6 +150,12 @@ class OpenAICompatBackend(InferenceBackend):
 #: OpenAI contract. A strict upstream (vLLM, a hosted API) may reject unknown
 #: fields, so they are dropped before the request leaves for a generic server.
 NATIVE_ONLY_KEYS = frozenset({"options", "format", "keep_alive"})
+
+
+def _openai_vectors(body: dict[str, Any]) -> list[list[float]]:
+    """The vectors in input order. ``index`` gives it; the API doesn't promise that
+    ``data`` is sorted. Without ``index`` the server's own order is kept."""
+    return [item["embedding"] for item in sorted(body["data"], key=lambda i: i.get("index", 0))]
 
 
 def _openai_body(request: dict[str, Any]) -> dict[str, Any]:

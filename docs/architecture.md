@@ -112,8 +112,11 @@ class LlamaCppBackend(OpenAICompatBackend):
     default_base_url = "http://localhost:8080"
 ```
 
-Ollama overrides exactly one method (`embed`), because its native `/api/embeddings` route
-has been more reliable across releases than its OpenAI shim.
+Ollama overrides the embedding methods, because its native routes have been more reliable
+across releases than its OpenAI shim.
+
+`embed_many` takes a list of texts. By default it calls `embed` for each one, so a backend
+only has to implement `embed`; the built-in ones send up to 32 texts per request.
 
 ### Plugin system
 
