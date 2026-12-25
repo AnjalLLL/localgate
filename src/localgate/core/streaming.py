@@ -18,7 +18,10 @@ import json
 from collections.abc import Awaitable
 from typing import Any, TypeVar
 
+import anyio
 from starlette.requests import Request
+from starlette.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 T = TypeVar("T")
 
@@ -45,6 +48,24 @@ async def until_disconnected(request: Request, call: Awaitable[T]) -> T:
     finally:
         if not task.done():
             task.cancel()
+
+
+class ClosingStreamingResponse(StreamingResponse):
+    """A streaming response that closes its generator as soon as the client is gone.
+
+    Starlette only stops iterating. If it is cancelled while sending a chunk, the
+    generator stays open, and the backend keeps generating until garbage collection.
+    """
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            close = getattr(self.body_iterator, "aclose", None)
+            if close is not None:
+                # Shielded: the request may already be cancelled, which would stop this too.
+                with anyio.CancelScope(shield=True):
+                    await close()
 
 
 DONE = "data: [DONE]\n\n"

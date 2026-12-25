@@ -318,6 +318,27 @@ async def test_embeddings_returns_vectors_and_bills_the_key(
     assert usage["prompt_tokens"] > 0
 
 
+async def test_embeddings_reach_the_backend_as_one_batch(client, auth_headers, app):
+    calls: list[list[str]] = []
+
+    async def embed_many(texts: list[str], _model: str) -> list[list[float]]:
+        calls.append(texts)
+        return [[float(text)] for text in texts]
+
+    app.state.backend.embed_many = embed_many
+
+    resp = await client.post(
+        "/v1/embeddings", headers=auth_headers, json={"model": "m", "input": ["3", "1", "2"]}
+    )
+
+    assert calls == [["3", "1", "2"]]
+    assert [(d["index"], d["embedding"]) for d in resp.json()["data"]] == [
+        (0, [3.0]),
+        (1, [1.0]),
+        (2, [2.0]),
+    ]
+
+
 async def test_legacy_completions_translates_to_chat_and_back(client, auth_headers, app):
     """Local backends have largely dropped /v1/completions, so localgate implements it
     by translating to the chat route — which keeps older clients working anywhere."""

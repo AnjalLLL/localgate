@@ -36,7 +36,7 @@ from localgate.db.repositories.tool_calls import ToolCallRepository
 from localgate.db.repositories.usage import UsageRepository
 from localgate.memory.chunker import chunk_text
 from localgate.memory.context_builder import build_augmented_messages
-from localgate.memory.embedder import embed_text
+from localgate.memory.embedder import embed_texts
 from localgate.memory.retriever import retrieve_relevant_context
 from localgate.memory.summarizer import maybe_summarize
 
@@ -246,8 +246,8 @@ class AgentMemory:
             chunks = chunk_text(exchange, self._settings.chunk_size, self._settings.chunk_overlap)
             embeddings_repo = EmbeddingRepository(db_session)
             try:
-                for chunk in chunks:
-                    vector = await embed_text(self._backend, chunk, self._settings.embedding_model)
+                vectors = await embed_texts(self._backend, chunks, self._settings.embedding_model)
+                for chunk, vector in zip(chunks, vectors, strict=True):
                     await embeddings_repo.add_chunk(
                         self.session_id, self._api_key_id, chunk, vector, kind="turn"
                     )

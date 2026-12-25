@@ -16,6 +16,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Send embeddings to the backend in batches of up to 32 texts, for `/v1/embeddings` and memory
+  writes, instead of one request per text. Ollama batches go to `/api/embed`, which shortens a
+  text that is too long for the model instead of returning an error. Backend plugins keep working
+  unchanged and can override `embed_many`.
+  With Ollama, `/v1/embeddings` now returns vectors of length 1; before, they could be much
+  longer. The direction is the same, so stored memory and cosine similarity are not affected.
+  If your app stored vectors from `/v1/embeddings` and compares them by dot product or Euclidean
+  distance, embed those texts again.
 - Add up the dashboard's daily usage in the database instead of loading every request of the
   period into memory. The numbers are the same.
 
@@ -23,6 +31,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
   requests fail with a 500.
+- When a client leaves a streamed reply, the backend is now always told to stop at once. If the
+  client left while a chunk was being sent, the model could keep generating for a while.
 
 ## [1.2.0] — 2026-12-24
 
