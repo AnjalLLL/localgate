@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
+  code changes. It used to exit with code 3 and no message.
+- With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
+  the gateway is on. It used to lead to `LOCALGATE_PORT`.
+
 ## [1.3.0] — 2026-12-25
 
 ### Added
