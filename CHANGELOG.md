@@ -30,6 +30,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Text that contains a special token such as `<|endoftext|>` no longer makes chat and embeddings
   requests fail with a 500.
+- When a client leaves a streamed reply, the backend is now always told to stop at once. If the
+  client left while a chunk was being sent, the model could keep generating for a while.
 
 ## [1.2.0] — 2026-12-24
 
