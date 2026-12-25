@@ -145,3 +145,29 @@ def test_recalled_context_is_labelled_and_never_outranks_the_system_prompt():
 def test_no_retrieval_means_the_prompt_is_untouched():
     messages = [ChatMessage(role="user", content="hi")]
     assert build_augmented_messages(messages, []) == messages
+
+
+async def test_a_long_turn_is_embedded_as_one_batch(client, auth_headers, app):
+    backend = app.state.backend
+    app.state.settings.chunk_size, app.state.settings.chunk_overlap = 10, 0
+    calls: list[list[str]] = []
+
+    async def embed_many(texts: list[str], model: str) -> list[list[float]]:
+        calls.append(texts)
+        return [await backend.embed(text, model) for text in texts]
+
+    backend.embed_many = embed_many
+    question = " ".join(f"word{n}" for n in range(40))
+
+    await client.post(
+        "/v1/chat/completions",
+        headers={**auth_headers, "X-Session-Id": "long"},
+        json={"model": "fake-model", "messages": [{"role": "user", "content": question}]},
+    )
+
+    async with app.state.session_factory() as session:
+        stmt = select(MemoryChunk).where(MemoryChunk.session_id == "long")
+        stored = {c.content: c.embedding for c in (await session.execute(stmt)).scalars()}
+    assert len(calls) == 1
+    assert len(calls[0]) > 1
+    assert stored == {text: await backend.embed(text, "fake") for text in calls[0]}

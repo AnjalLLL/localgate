@@ -39,7 +39,7 @@ async def create_embeddings(
     targets = await request.app.state.pool.route(model)
 
     async def embed_all(target: PooledBackend) -> list[list[float]]:
-        return [await target.backend.embed(text, model) for text in inputs]
+        return await target.backend.embed_many(inputs, model)
 
     vectors = await call_with_failover(targets, api_key.id, api_key.max_concurrent, embed_all)
 
