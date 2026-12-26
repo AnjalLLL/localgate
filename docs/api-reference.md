@@ -123,6 +123,11 @@ default. They are read as `cl100k_base`, the tokenizer of OpenAI's embedding mod
 to text for the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from another
 tokenizer decode to the wrong text without an error, so send plain text if your client uses one.
 
+`dimensions` asks for shorter vectors. It is passed on to the backend. If the vectors come back in
+another size, because the model or the backend can't provide the one asked for, the answer is a 400
+that names the size the model returned. Shorter vectors are only useful with a model trained for
+them, such as `nomic-embed-text` v1.5; Ollama may also shorten those of other models.
+
 ---
 
 ## `GET /v1/models`

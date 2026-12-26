@@ -173,6 +173,7 @@ class OllamaBackend(OpenAICompatBackend):
     name = "ollama"
     default_base_url = "http://localhost:11434"
     accepts_options = True
+    accepts_dimensions = True
 
     @staticmethod
     def _wants_native(request: dict[str, Any]) -> bool:
@@ -230,9 +231,11 @@ class OllamaBackend(OpenAICompatBackend):
     #: then :meth:`embed` reports it.
     _batch_refused = frozenset({404})
 
-    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+    async def embed_many(
+        self, texts: list[str], model: str, dimensions: int | None = None
+    ) -> list[list[float]]:
         return await self._embed_batches(
-            "/api/embed", texts, model, lambda body: body["embeddings"]
+            "/api/embed", texts, model, lambda body: body["embeddings"], dimensions
         )
 
     async def list_models_detailed(self) -> list[dict[str, Any]]:

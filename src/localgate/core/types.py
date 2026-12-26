@@ -110,6 +110,7 @@ class EmbeddingsRequest(BaseModel):
 
     model: str | None = None
     input: str | list[str] | list[int] | list[list[int]]
+    dimensions: int | None = Field(default=None, ge=1)
 
     def inputs(self) -> list[str]:
         """The texts to embed. Token ids are decoded, because a local model has its
