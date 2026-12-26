@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- To rank web search results, the question and the passages of all pages are embedded with one
+  `embed_many` call, so in batches of up to 32 texts. It used to be one request per text, all
+  passages of a page at the same time.
+
 ## [1.3.0] — 2026-12-25
 
 ### Added
