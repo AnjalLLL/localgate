@@ -118,6 +118,10 @@ across releases than its OpenAI shim.
 `embed_many` takes a list of texts. By default it calls `embed` for each one, so a backend
 only has to implement `embed`; the built-in ones send up to 32 texts per request.
 
+A backend that can return shorter vectors sets `accepts_dimensions = True` and takes a
+`dimensions` argument in `embed_many`. Others are never passed one. The route compares the size
+of the vectors with the size the client asked for, so a backend doesn't have to.
+
 ### Plugin system
 
 Backends are discovered through the `localgate.backends` entry-point group. A third-party
