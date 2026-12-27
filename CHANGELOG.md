@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
+  as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
+  several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
+
 ### Fixed
 
 - `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
