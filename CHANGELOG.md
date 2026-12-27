@@ -6,8 +6,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
+  as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
+  several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
+- To rank web search results, the question and the passages of all pages are embedded with one
+  `embed_many` call, so in batches of up to 32 texts. It used to be one request per text, all
+  passages of a page at the same time.
+
 ### Fixed
 
+- `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
+  code changes. It used to exit with code 3 and no message.
+- With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
+  the gateway is on. It used to lead to `LOCALGATE_PORT`.
 - `/v1/embeddings` no longer ignores `dimensions`. It is passed on to the backend, and if the
   vectors come back in another size, the answer is a 400 that names it. Backend plugins keep working
   unchanged and can set `accepts_dimensions` to receive it.
