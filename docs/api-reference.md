@@ -141,6 +141,51 @@ Lists the backend's models **plus any configured aliases**, so a caller passing
 
 ---
 
+## Local audio
+
+Install `localgate[voice]` on the gateway, enable `LOCALGATE_VOICE_ENABLED`,
+and configure the Piper voice and faster-whisper model under
+[Voice](configuration.md#voice). All three routes require an API key.
+
+### `POST /v1/audio/speech`
+
+Send JSON with `input` (1–5,000 characters) and optionally a Piper `voice`.
+The gateway uses its default voice if none is supplied. It accepts `model`
+for SDK compatibility. Omit `response_format` or set it to `wav`. The response
+is a WAV file.
+
+```sh
+curl http://localhost:8000/v1/audio/speech \
+  -H "Authorization: Bearer $LOCALGATE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"input":"Hello from localgate","response_format":"wav"}' \
+  -o speech.wav
+```
+
+### `POST /v1/audio/transcriptions`
+
+Send `file` in a multipart form or pass raw audio as the request body.
+The file can be at most 25 MiB. Set `language` as a form field for multipart
+or as a query parameter for raw audio. The JSON response contains `text`,
+`language` and `duration` in seconds.
+
+```sh
+curl http://localhost:8000/v1/audio/transcriptions \
+  -H "Authorization: Bearer $LOCALGATE_API_KEY" \
+  -F file=@speech.wav -F language=en
+```
+
+### `GET /v1/audio/voices`
+
+No request body or parameters. The JSON response reports whether voice is
+enabled, `tts_engine`, `stt_available`, `default_voice`, `installed` voices,
+and `stt_model`.
+
+```sh
+curl http://localhost:8000/v1/audio/voices \
+  -H "Authorization: Bearer $LOCALGATE_API_KEY"
+```
+
 ## `GET /v1/conversations`
 
 The calling key's sessions, most recently active first.
