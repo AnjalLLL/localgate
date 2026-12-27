@@ -273,8 +273,12 @@ fixing nothing.
 ## `GET /metrics`
 
 Prometheus metrics: `localgate_requests_total`, `localgate_request_duration_seconds`,
-`localgate_tokens_total`, `localgate_backend_errors_total`, `localgate_cache_events_total`,
-`localgate_rate_limited_total`, `localgate_backend_up`.
+`localgate_time_to_first_token_seconds`, `localgate_tokens_total`, `localgate_backend_errors_total`,
+`localgate_cache_events_total`, `localgate_rate_limited_total`, `localgate_backend_up`.
+
+`localgate_time_to_first_token_seconds` measures the wait for the first text on streamed
+chat and text completions, including time in the queue. It records one observation per
+reply under the resolved model name. Cached replies and streams without text are excluded.
 
 Paths are labelled with the route *template* (`/v1/conversations/{session_id}`), never the
 concrete path — the raw path would mint a new time series per session id and blow up

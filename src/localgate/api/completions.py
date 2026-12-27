@@ -195,6 +195,7 @@ def _stream_completion(
             )
 
     return relay_stream(
+        started=started,
         lease=lease,
         targets=targets,
         per_key_limit=per_key_limit,

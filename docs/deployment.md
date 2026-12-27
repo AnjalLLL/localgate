@@ -137,6 +137,7 @@ Upgrading from localgate 0.1–0.2 is handled automatically — see
 |---|---|
 | `localgate_requests_total{method,path,status}` | Traffic and error rate |
 | `localgate_request_duration_seconds{method,path}` | Latency distribution |
+| `localgate_time_to_first_token_seconds{model}` | Wait for the first streamed text, including queue time. Excludes cache hits. |
 | `localgate_tokens_total{model,direction}` | Token spend per model |
 | `localgate_backend_errors_total{backend}` | Backend health, as your users experience it |
 | `localgate_rate_limited_total` | Keys hitting their ceiling |

@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `/metrics` reports the wait for the first text in streamed chat and text completions by
+  model, including queue time. The histogram skips cached replies and streams without text.
+
 ### Changed
 
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,

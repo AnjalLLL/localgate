@@ -379,6 +379,7 @@ def _stream_and_record(
     if web is not None:
         trailer = {"object": "chat.completion.chunk", "choices": [], "localgate": web}
     return relay_stream(
+        started=started,
         lease=lease,
         targets=targets,
         per_key_limit=per_key_limit,
@@ -406,6 +407,7 @@ class StreamedReply:
 
 async def relay_stream(
     *,
+    started: float,
     lease: Lease,
     targets: list[PooledBackend],
     per_key_limit: int | None,
@@ -437,7 +439,13 @@ async def relay_stream(
             while True:
                 try:
                     async for chunk in stream:
-                        assistant_text += extract_delta(chunk)
+                        text = extract_delta(chunk)
+                        # A role or an empty delta can precede the first text.
+                        if text and not assistant_text:
+                            metrics.time_to_first_token_seconds.labels(
+                                model=payload["model"]
+                            ).observe(time.perf_counter() - started)
+                        assistant_text += text
                         choice = (chunk.get("choices") or [{}])[0]
                         finish_reason = choice.get("finish_reason") or finish_reason
                         delta = choice.get("delta")
