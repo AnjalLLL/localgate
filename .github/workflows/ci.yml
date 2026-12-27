@@ -55,11 +55,11 @@ jobs:
 
       - name: Lint
         if: runner.os == 'Linux'
-        run: uv run --python ${{ matrix.python-version }} ruff check src/ tests/
+        run: uv run --python ${{ matrix.python-version }} ruff check src/ tests/ examples/ scripts/
 
       - name: Format check
         if: runner.os == 'Linux'
-        run: uv run --python ${{ matrix.python-version }} ruff format --check src/ tests/
+        run: uv run --python ${{ matrix.python-version }} ruff format --check src/ tests/ examples/ scripts/
 
       - name: Type check
         run: uv run --python ${{ matrix.python-version }} mypy src/
