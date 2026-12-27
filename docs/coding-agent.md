@@ -2,7 +2,7 @@
 
 `localgate code` is a built-in coding agent that runs against your local model through the gateway. It plans, runs tools, edits files and verifies its own work — and it asks before anything risky.
 
-![localgate code in action](assets/code.svg)
+
 
 ## Quick start
 
@@ -12,7 +12,7 @@ localgate code          # opens the agent; type your task
 localgate code --continue   # resume the last session in this repo
 ```
 
-The agent walks the repo, follows your instructions and project context, and makes changes you can review. It needs a tool-calling model; see [Model guide](model-guide.md) for recommendations.
+The agent walks the repo, follows your instructions and project context, and makes changes you can review. It needs a tool-calling model; see [Getting started](getting-started.md) for recommendations.
 
 ## How it works
 
@@ -38,6 +38,6 @@ More flags are listed by `localgate code --help`.
 
 ## Next steps
 
-- [Model guide](model-guide.md) — pick a tool-calling model
-- [Quickstart](quickstart.md) — get the gateway running first
+- [Getting started](getting-started.md) — pick a tool-calling model
+- [Configuration](configuration.md) — get the gateway running first
 - [CLI](cli.md) — the rest of the `localgate` commands
