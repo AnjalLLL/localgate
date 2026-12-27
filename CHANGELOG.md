@@ -12,6 +12,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
   as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
   several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
 
+### Fixed
+
+- `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
+  code changes. It used to exit with code 3 and no message.
+- With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
+  the gateway is on. It used to lead to `LOCALGATE_PORT`.
+
 ## [1.3.0] — 2026-12-25
 
 ### Added
