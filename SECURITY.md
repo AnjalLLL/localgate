@@ -16,8 +16,8 @@ disclosure before anything is made public.
 
 | Version | Supported |
 |---|---|
-| 0.6.x | Yes |
-| < 0.6 | Best effort — please upgrade |
+| Latest 1.x release | Yes |
+| Older releases | Please upgrade to the latest release |
 
 ## How localgate handles secrets
 
