@@ -88,6 +88,19 @@ async def test_metrics_label_the_route_template_not_the_concrete_path(client, au
     assert "some-session-id" not in metrics
 
 
+async def test_model_metrics_use_one_label_for_nested_ids_and_misses(client, auth_headers, app):
+    app.state.settings.model_aliases = {"org/model": "fake-model"}
+    for model, status in [("org/model", 200), ("unknown/team/model", 404), ("models", 404)]:
+        response = await client.get(f"/v1/models/{model}", headers=auth_headers)
+        assert response.status_code == status
+
+    metrics = (await client.get("/metrics")).text
+    assert 'path="/v1/models/{model}"' in metrics
+    assert "org/model" not in metrics
+    assert "unknown/team/model" not in metrics
+    assert "/v1/{model}/{model}" not in metrics
+
+
 async def test_metrics_keep_the_admin_prefix(client, admin_headers):
     """FastAPI reports an included router's route with its *un-prefixed* path, so a naive
     label reads `/keys` — silently merging admin metrics with any same-named public route."""
