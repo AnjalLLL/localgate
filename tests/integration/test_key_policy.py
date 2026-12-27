@@ -35,6 +35,13 @@ async def test_the_model_listing_shows_only_allowed_models(client, admin_headers
     _, headers = await _key(client, admin_headers, allowed_models=["fake-model"])
     ids = [m["id"] for m in (await client.get("/v1/models", headers=headers)).json()["data"]]
     assert ids == ["fake-model"]
+    assert (await client.get("/v1/models/fake-model", headers=headers)).status_code == 200
+    for model in ("big-model", "unknown"):
+        response = await client.get(f"/v1/models/{model}", headers=headers)
+        assert response.status_code == 404
+        error = response.json()["error"]
+        assert error["type"] == "not_found_error"
+        assert error["code"] == "model_not_found"
 
 
 async def test_max_tokens_is_capped_and_filled_in(client, admin_headers, app):

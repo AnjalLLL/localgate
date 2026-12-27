@@ -144,6 +144,13 @@ them, such as `nomic-embed-text` v1.5; Ollama may also shorten those of other mo
 Lists the backend's models **plus any configured aliases**, so a caller passing
 `model: "fast"` can see that it's a name they're allowed to use.
 
+## `GET /v1/models/{model}`
+
+Returns the same model object as the list for an exact ID or alias, including
+names with slashes such as `org/model`. Use the same API key as for the list.
+An unknown model and one hidden from that key both return `404` with error code
+`model_not_found`.
+
 ---
 
 ## `GET /v1/conversations`

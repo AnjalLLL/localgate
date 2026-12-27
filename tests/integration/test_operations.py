@@ -292,8 +292,29 @@ async def test_models_lists_the_backend_and_the_aliases(client, auth_headers, ap
     assert "fast" in ids  # a caller passing model:"fast" must see it is a name they can use
 
 
-async def test_models_requires_a_key(client):
-    assert (await client.get("/v1/models")).status_code == 401
+@pytest.mark.parametrize("path", ["/v1/models", "/v1/models/fake-model"])
+async def test_models_requires_a_key(client, path):
+    assert (await client.get(path)).status_code == 401
+
+
+async def test_retrieve_model_matches_list_for_namespaced_ids_and_aliases(
+    client, auth_headers, app
+):
+    async def list_models() -> list[str]:
+        return ["org/model"]
+
+    app.state.backend.list_models = list_models
+    app.state.settings.model_aliases = {"fast": "org/model"}
+    listed = (await client.get("/v1/models", headers=auth_headers)).json()["data"]
+    assert {card["id"] for card in listed} == {"org/model", "fast"}
+    for card in listed:
+        response = await client.get(f"/v1/models/{card['id']}", headers=auth_headers)
+        assert response.status_code == 200
+        retrieved = response.json()
+        # Model cards are timestamped when each request builds them.
+        assert isinstance(retrieved.pop("created"), int)
+        card.pop("created")
+        assert retrieved == card
 
 
 async def test_embeddings_returns_vectors_and_bills_the_key(
