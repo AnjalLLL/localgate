@@ -11,6 +11,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
   as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
   several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
+- To rank web search results, the question and the passages of all pages are embedded with one
+  `embed_many` call, so in batches of up to 32 texts. It used to be one request per text, all
+  passages of a page at the same time.
 
 ### Fixed
 
