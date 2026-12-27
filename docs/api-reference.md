@@ -103,6 +103,15 @@ curl http://localhost:8000/v1/completions \
 With `"stream": true` it returns `text_completion` chunks as Server-Sent Events, terminated by
 `data: [DONE]`. Backend failures and token accounting work as for a streamed chat.
 
+`prompt` can also be a list of strings. Each prompt gets its own request to the backend and its
+own entry in `choices`, whose `index` is the prompt's position in the list. `usage` is the total
+of all prompts, and `max_tokens` applies to each reply. The prompts run one after another, so a
+list never uses more than one of the key's simultaneous requests, and it takes as long as sending
+them in turn. If one of them fails, the whole request fails, and the prompts that were finished
+still count towards the key's usage. The list counts as one request for the rate limit.
+
+An empty list gives a 400, and so does `"stream": true` with more than one prompt.
+
 ---
 
 ## `POST /v1/embeddings`

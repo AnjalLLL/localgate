@@ -11,6 +11,9 @@ what a chat model receives as a lone user turn — but note it means completions
 the model's chat template applied, which is what a local instruct model expects
 anyway.
 
+A list of prompts becomes one backend request per prompt, because local backends have
+no batch form.
+
 A streamed completion goes through the same relay as a streamed chat, so failover,
 disconnects, errors and token counts work the same way; only the chunks differ.
 """
@@ -31,6 +34,7 @@ from localgate.api.chat import SSE_HEADERS, StreamedReply, relay_stream
 from localgate.api.deps import enforce_rate_limit, get_session
 from localgate.core import metrics
 from localgate.core.backend_pool import PooledBackend, call_with_failover
+from localgate.core.errors import InvalidRequestError
 from localgate.core.key_policy import clamp_max_tokens, enforce_key_access
 from localgate.core.model_info import apply_default_num_ctx
 from localgate.core.scheduler import Lease
@@ -59,14 +63,17 @@ async def create_completion(
     settings = request.app.state.settings
     model = settings.resolve_model(body.model)
     await enforce_key_access(api_key, body.model, model, session)
-    prompt = body.prompt_text()
+    prompts = body.prompts()
+    if not prompts:
+        raise InvalidRequestError("`prompt` is an empty list. Send at least one prompt.")
+    if body.stream and len(prompts) > 1:
+        raise InvalidRequestError(
+            "Streaming works with one prompt per request. Send each prompt in its own "
+            'request, or leave out "stream".'
+        )
 
     payload = body.model_dump(exclude_none=True, exclude={"prompt", "stream"})
-    payload |= {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": body.stream,
-    }
+    payload |= {"model": model, "messages": _as_chat(prompts[0]), "stream": body.stream}
     clamp_max_tokens(api_key, payload)
     targets = await request.app.state.pool.route(model)
     await apply_default_num_ctx(
@@ -94,33 +101,55 @@ async def create_completion(
             background=BackgroundTask(lease.release),
         )
 
+    choices: list[CompletionChoice] = []
+    prompt_tokens = completion_tokens = 0
     try:
-        response = await call_with_failover(
-            targets,
-            api_key.id,
-            api_key.max_concurrent,
-            lambda target: until_disconnected(request, target.backend.chat(payload)),
-        )
+        # One at a time, each waiting for its own slot: together, a long list would fill
+        # the queue, and its last prompts would run into the queue timeout.
+        for index, prompt in enumerate(prompts):
+            response = await _complete(
+                request, targets, api_key, {**payload, "messages": _as_chat(prompt)}
+            )
+            first = (response.get("choices") or [{}])[0]
+            text = first.get("message", {}).get("content", "") or ""
+            usage = response.get("usage") or {}
+            prompt_tokens += int(usage.get("prompt_tokens") or count_tokens(prompt))
+            completion_tokens += int(usage.get("completion_tokens") or count_tokens(text))
+            finish_reason = first.get("finish_reason") or "stop"
+            choices.append(CompletionChoice(index=index, text=text, finish_reason=finish_reason))
     except ClientGone:
         return Response(status_code=499)
-    latency_ms = int((time.perf_counter() - started) * 1000)
-
-    first = (response.get("choices") or [{}])[0]
-    text = first.get("message", {}).get("content", "") or ""
-    usage = response.get("usage") or {}
-    prompt_tokens = int(usage.get("prompt_tokens") or count_tokens(prompt))
-    completion_tokens = int(usage.get("completion_tokens") or count_tokens(text))
-
-    await _record_usage(session, api_key.id, model, prompt_tokens, completion_tokens, latency_ms)
+    finally:
+        # Also when a later prompt failed: the finished ones used the GPU.
+        if choices:
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            await _record_usage(
+                session, api_key.id, model, prompt_tokens, completion_tokens, latency_ms
+            )
 
     return CompletionResponse(
         model=model,
-        choices=[CompletionChoice(text=text, finish_reason=first.get("finish_reason") or "stop")],
+        choices=choices,
         usage=Usage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=prompt_tokens + completion_tokens,
         ),
+    )
+
+
+def _as_chat(prompt: str) -> list[dict[str, str]]:
+    return [{"role": "user", "content": prompt}]
+
+
+async def _complete(
+    request: Request, targets: list[PooledBackend], api_key: APIKey, payload: dict[str, Any]
+) -> dict[str, Any]:
+    return await call_with_failover(
+        targets,
+        api_key.id,
+        api_key.max_concurrent,
+        lambda target: until_disconnected(request, target.backend.chat(payload)),
     )
 
 

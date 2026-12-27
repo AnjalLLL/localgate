@@ -91,16 +91,9 @@ class CompletionRequest(BaseModel):
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 
-    def prompt_text(self) -> str:
-        """Collapses the ``list[str]`` batch form into a single prompt.
-
-        The batch form of ``/v1/completions`` is a legacy OpenAI affordance that
-        no local backend implements; joining is closer to the caller's intent
-        than silently using only the first element.
-        """
-        if isinstance(self.prompt, list):
-            return "\n".join(self.prompt)
-        return self.prompt
+    def prompts(self) -> list[str]:
+        """The prompts to complete, each on its own."""
+        return [self.prompt] if isinstance(self.prompt, str) else self.prompt
 
 
 class EmbeddingsRequest(BaseModel):
