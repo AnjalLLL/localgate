@@ -329,6 +329,8 @@ and on the gateway. `--timeout` sets how many seconds to listen (default `3`).
 localgate discover --timeout 10
 ```
 
+Use `--json` to print a JSON array with each gateway’s name, URL and version. An empty result prints `[]` and exits with status 1.
+
 ## `localgate login`
 
 Connects this machine to a gateway on another one. It checks the key first and saves the
