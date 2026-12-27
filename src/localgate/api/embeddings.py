@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from localgate.api.deps import enforce_rate_limit, get_session
 from localgate.core import metrics
 from localgate.core.backend_pool import PooledBackend, call_with_failover
+from localgate.core.errors import InvalidRequestError
 from localgate.core.key_policy import enforce_key_access
 from localgate.core.token_counter import count_tokens
 from localgate.core.types import EmbeddingItem, EmbeddingsRequest, EmbeddingsResponse, Usage
@@ -39,6 +40,8 @@ async def create_embeddings(
     targets = await request.app.state.pool.route(model)
 
     async def embed_all(target: PooledBackend) -> list[list[float]]:
+        if body.dimensions is not None and target.backend.accepts_dimensions:
+            return await target.backend.embed_many(inputs, model, dimensions=body.dimensions)
         return await target.backend.embed_many(inputs, model)
 
     vectors = await call_with_failover(targets, api_key.id, api_key.max_concurrent, embed_all)
@@ -51,6 +54,17 @@ async def create_embeddings(
         api_key_id=api_key.id, model=model, prompt_tokens=prompt_tokens, completion_tokens=0
     )
     metrics.tokens_total.labels(model=model, direction="prompt").inc(prompt_tokens)
+
+    # Checked last: the backend did the work, so it is billed even if the size is wrong.
+    if body.dimensions is not None:
+        for vector in vectors:
+            if len(vector) != body.dimensions:
+                raise InvalidRequestError(
+                    f"'{model}' returned embeddings with {len(vector)} dimensions instead of "
+                    f"{body.dimensions}. The model or its backend can't provide that size: "
+                    f"ask for {len(vector)}, or leave `dimensions` out.",
+                    code="unsupported_dimensions",
+                )
 
     return EmbeddingsResponse(
         model=model,

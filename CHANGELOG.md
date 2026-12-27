@@ -21,6 +21,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   code changes. It used to exit with code 3 and no message.
 - With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
   the gateway is on. It used to lead to `LOCALGATE_PORT`.
+- `/v1/embeddings` no longer ignores `dimensions`. It is passed on to the backend, and if the
+  vectors come back in another size, the answer is a 400 that names it. Backend plugins keep working
+  unchanged and can set `accepts_dimensions` to receive it.
 
 ## [1.3.0] — 2026-12-25
 

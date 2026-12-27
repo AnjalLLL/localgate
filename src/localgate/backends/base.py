@@ -20,6 +20,9 @@ class InferenceBackend(ABC):
     #: Whether requests may carry Ollama-native ``options`` (``num_ctx``…) and
     #: ``format``. Backends that would reject or drop them leave this False.
     accepts_options: bool = False
+    #: Whether :meth:`embed_many` takes ``dimensions``. It is only passed when this is
+    #: True, so a backend written before it existed keeps working.
+    accepts_dimensions: bool = False
 
     @abstractmethod
     async def chat(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -33,11 +36,16 @@ class InferenceBackend(ABC):
     async def embed(self, text: str, model: str) -> list[float]:
         """Return an embedding vector for ``text``."""
 
-    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+    async def embed_many(
+        self, texts: list[str], model: str, dimensions: int | None = None
+    ) -> list[list[float]]:
         """Return one embedding vector per text, in the order given.
 
         The base implementation embeds them one at a time, so a backend only has to
         implement :meth:`embed`. Servers that take a list in one request override this.
+
+        ``dimensions`` is the vector size the client asked for. A backend that can't
+        provide it returns the size it has, and the caller reports the difference.
         """
         return [await self.embed(text, model) for text in texts]
 
