@@ -2,6 +2,7 @@
 CI runners often block multicast: LOCALGATE_TEST_MDNS=1)."""
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -71,3 +72,22 @@ async def test_a_real_advertisement_is_discovered():
         await ad.close()
     assert any(g.name.startswith("lg-pytest") and g.url.endswith(":8799") for g in found)
     await asyncio.sleep(0)
+
+
+def test_discover_json_lists_gateways(two_gateways):
+    result = runner.invoke(app, ["discover", "--json"])
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == [
+        {"name": "big-gpu", "url": "http://192.168.1.20:8000", "version": "1.0.0"},
+        {"name": "office", "url": "http://192.168.1.30:8000", "version": "1.0.0"},
+    ]
+
+
+def test_discover_json_empty(monkeypatch):
+    async def empty(_timeout):
+        return []
+
+    monkeypatch.setattr(discovery, "discover", empty)
+    result = runner.invoke(app, ["discover", "--json"])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == []

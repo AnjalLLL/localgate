@@ -1094,6 +1094,7 @@ def login(
 @app.command()
 def discover(
     timeout: float = typer.Option(3.0, "--timeout", help="Seconds to listen for gateways."),
+    as_json: bool = typer.Option(False, "--json", help="Print gateways as JSON."),
 ) -> None:
     """List localgate gateways announced on this network."""
     from localgate.core.discovery import DiscoveryUnavailable, discover  # noqa: PLC0415
@@ -1103,6 +1104,15 @@ def discover(
     except DiscoveryUnavailable as exc:
         typer.secho(str(exc), fg=typer.colors.YELLOW, err=True)
         raise typer.Exit(code=2) from exc
+    if as_json:
+        payload = [
+            {"name": gateway.name, "url": gateway.url, "version": gateway.version}
+            for gateway in found
+        ]
+        typer.echo(json.dumps(payload))
+        if not found:
+            raise typer.Exit(code=1)
+        return
     if not found:
         typer.echo("No gateways found. On the GPU machine, run: localgate serve")
         raise typer.Exit(code=1)
