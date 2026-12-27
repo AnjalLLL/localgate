@@ -110,6 +110,11 @@ list never uses more than one of the key's simultaneous requests, and it takes a
 them in turn. If one of them fails, the whole request fails, and the prompts that were finished
 still count towards the key's usage. The list counts as one request for the rate limit.
 
+`prompt` can also be token ids, as OpenAI's API takes them: a list of ids is one prompt, and a list of
+lists is several prompts. As for embeddings, they are read as `cl100k_base` and decoded to text for
+the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from another tokenizer
+decode to the wrong text without an error, so send plain text if your client uses one.
+
 An empty list gives a 400, and so does `"stream": true` with more than one prompt.
 
 ---
