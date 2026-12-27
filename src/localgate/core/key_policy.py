@@ -89,17 +89,24 @@ async def enforce_key_access(
         )
 
 
+def _capped(requested: Any, cap: int) -> int:
+    # Zero, negative or null means "no limit" to some servers.
+    return requested if isinstance(requested, int) and 0 < requested <= cap else cap
+
+
 def clamp_max_tokens(key: APIKey, payload: dict[str, Any]) -> None:
-    """Hold the reply length to the key's cap — including Ollama's own
-    `options.num_predict`, so the cap can't be sidestepped through it."""
+    """Hold the reply length to the key's cap, under every name a backend reads it from,
+    so the cap can't be sidestepped through one of the others."""
     cap = key.max_tokens
     if cap is None:
         return
-    requested = payload.get("max_tokens")
-    payload["max_tokens"] = min(requested, cap) if isinstance(requested, int) else cap
+    payload["max_tokens"] = _capped(payload.get("max_tokens"), cap)
+    for name in ("max_completion_tokens", "n_predict"):  # OpenAI's newer name; llama.cpp's own
+        if name in payload:
+            payload[name] = _capped(payload[name], cap)
     options = payload.get("options")
-    if isinstance(options, dict) and isinstance(options.get("num_predict"), int):
-        options["num_predict"] = min(options["num_predict"], cap)
+    if isinstance(options, dict) and "num_predict" in options:  # Ollama's own
+        options["num_predict"] = _capped(options["num_predict"], cap)
 
 
 def policy_dict(key: APIKey) -> dict[str, Any]:

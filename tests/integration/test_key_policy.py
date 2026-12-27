@@ -3,6 +3,8 @@ editing them through the admin API without reissuing the key."""
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 
 async def _key(client, admin_headers, **limits) -> tuple[str, dict[str, str]]:
     resp = await client.post(
@@ -50,6 +52,30 @@ async def test_max_tokens_is_capped_and_filled_in(client, admin_headers, app):
     )
     assert app.state.backend.calls[-1]["max_tokens"] == 10
     assert app.state.backend.calls[-1]["options"]["num_predict"] == 64
+
+
+@pytest.mark.parametrize(
+    ("sent", "forwarded"),
+    [
+        ({"max_completion_tokens": 5000}, {"max_completion_tokens": 64}),
+        ({"max_completion_tokens": 10}, {"max_completion_tokens": 10}),
+        ({"n_predict": -1}, {"n_predict": 64}),
+        ({"options": {"num_predict": -1}}, {"options": {"num_predict": 64}}),
+        ({"options": {"num_predict": None}}, {"options": {"num_predict": 64}}),
+        ({"options": {"num_predict": 5000.0}}, {"options": {"num_predict": 64}}),
+    ],
+)
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/completions"])
+async def test_the_cap_holds_under_every_name(client, admin_headers, app, path, sent, forwarded):
+    _, headers = await _key(client, admin_headers, max_tokens=64)
+    body = {"prompt": "hi"} if path == "/v1/completions" else _chat()
+    resp = await client.post(path, headers=headers, json={"model": "fake-model", **body, **sent})
+    assert resp.status_code == 200, resp.text
+    call = app.state.backend.calls[-1]
+    assert call["max_tokens"] == 64
+    for name, value in forwarded.items():
+        got = call[name]
+        assert ({"num_predict": got["num_predict"]} if name == "options" else got) == value
 
 
 async def test_a_spent_quota_returns_429_until_the_period_resets(client, admin_headers):
