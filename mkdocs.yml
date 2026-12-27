@@ -13,6 +13,7 @@ nav:
   - Getting started: getting-started.md
   - Configuration: configuration.md
   - CLI reference: cli.md
+  - Coding agent: coding-agent.md
   - API reference: api-reference.md
   - Architecture: architecture.md
   - Database setup: database-setup.md
