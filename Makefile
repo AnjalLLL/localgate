@@ -20,13 +20,13 @@ coverage:
 	uv run pytest --cov --cov-report=term-missing --cov-report=html
 
 lint:
-	uv run ruff check src/ tests/
-	uv run ruff format --check src/ tests/
+	uv run ruff check src/ tests/ examples/ scripts/
+	uv run ruff format --check src/ tests/ examples/ scripts/
 	uv run mypy src/
 
 format:
-	uv run ruff format src/ tests/
-	uv run ruff check --fix src/ tests/
+	uv run ruff format src/ tests/ examples/ scripts/
+	uv run ruff check --fix src/ tests/ examples/ scripts/
 
 run: serve
 serve:

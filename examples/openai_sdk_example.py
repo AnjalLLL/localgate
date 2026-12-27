@@ -66,6 +66,9 @@ def memory_across_requests() -> None:
 
 
 if __name__ == "__main__":
-    print("--- basic chat");            basic_chat()
-    print("\n--- streaming");           streaming()
-    print("\n--- memory across calls"); memory_across_requests()
+    print("--- basic chat")
+    basic_chat()
+    print("\n--- streaming")
+    streaming()
+    print("\n--- memory across calls")
+    memory_across_requests()
