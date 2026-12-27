@@ -7,6 +7,9 @@ embed text through the same base URL and the same key as everything else.
 
 from __future__ import annotations
 
+import base64
+import struct
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +22,12 @@ from localgate.core.token_counter import count_tokens
 from localgate.core.types import EmbeddingItem, EmbeddingsRequest, EmbeddingsResponse, Usage
 from localgate.db.models import APIKey
 from localgate.db.repositories.usage import UsageRepository
+
+def _encode(vector: list[float], encoding_format: str) -> list[float] | str:
+	if encoding_format != "base64":
+		return vector
+	return base64.b64encode(struct.pack(f"<{len(vector)}f", *vector)).decode("ascii")
+
 
 router = APIRouter(tags=["embeddings"])
 
