@@ -77,6 +77,6 @@ async def create_embeddings(
 
     return EmbeddingsResponse(
         model=model,
-        data=[EmbeddingItem(index=i, embedding=vector) for i, vector in enumerate(vectors)],
+        data=[EmbeddingItem(index=i, embedding=_encode(vector, body.encoding_format)) for i, vector in enumerate(vectors)],
         usage=Usage(prompt_tokens=prompt_tokens, total_tokens=prompt_tokens),
     )
