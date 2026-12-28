@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `GET /v1/models/{model}` retrieves a single model or alias from the calling key's model list,
+  including IDs such as `org/model`.
+
 ### Changed
 
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,

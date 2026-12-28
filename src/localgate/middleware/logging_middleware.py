@@ -102,12 +102,21 @@ def route_template(request: Request) -> str:
     (``/keys``, not ``/admin/keys``), which would silently merge admin metrics with any
     same-named public route.
     """
-    if request.scope.get("route") is None:
+    route = request.scope.get("route")
+    if route is None:
         return UNMATCHED
 
     params = request.scope.get("path_params") or {}
     if not params:
         return request.url.path
 
-    placeholders = {str(value): "{" + name + "}" for name, value in params.items()}
-    return "/".join(placeholders.get(segment, segment) for segment in request.url.path.split("/"))
+    # A trailing {name:path} captures the entire suffix, including any slashes.
+    # Remove it as a unit so a model named "models" cannot replace the static prefix.
+    path = request.scope["path"]
+    placeholders = {}
+    for name, value in params.items():
+        if route.path.endswith(f"{{{name}:path}}"):
+            path = path.removesuffix(f"/{value}") + f"/{{{name}}}"
+        else:
+            placeholders[str(value)] = "{" + name + "}"
+    return "/".join(placeholders.get(segment, segment) for segment in path.split("/"))

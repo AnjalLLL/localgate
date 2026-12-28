@@ -1,4 +1,4 @@
-"""``GET /v1/models`` — the models this gateway can serve."""
+"""List and retrieve the models this gateway can serve."""
 
 from __future__ import annotations
 
@@ -6,12 +6,17 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 
 from localgate.api.deps import require_api_key
-from localgate.core.errors import BackendError, describe_backend_failure
+from localgate.core.errors import BackendError, LocalgateError, describe_backend_failure
 from localgate.core.key_policy import model_allowed
 from localgate.core.types import ModelCard, ModelList
 from localgate.db.models import APIKey
 
 router = APIRouter(tags=["models"], dependencies=[Depends(require_api_key)])
+
+
+class ModelNotFound(LocalgateError):
+    status_code = 404
+    error_type = "not_found_error"
 
 
 @router.get("/v1/models", response_model=ModelList, response_model_exclude_none=True)
@@ -56,3 +61,15 @@ async def list_models(request: Request, api_key: APIKey = Depends(require_api_ke
     # A key limited to some models sees only those — the listing is what it can use.
     cards = [c for c in cards if model_allowed(api_key, c.id, settings.resolve_model(c.id))]
     return ModelList(data=cards)
+
+
+@router.get("/v1/models/{model:path}", response_model=ModelCard, response_model_exclude_none=True)
+async def retrieve_model(
+    model: str, request: Request, api_key: APIKey = Depends(require_api_key)
+) -> ModelCard:
+    """Return a model or alias visible to the calling key."""
+    visible = await list_models(request, api_key)
+    for card in visible.data:
+        if card.id == model:
+            return card
+    raise ModelNotFound(f"Model {model!r} not found.", code="model_not_found")
