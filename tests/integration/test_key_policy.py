@@ -106,8 +106,14 @@ async def test_a_spent_quota_returns_429_until_the_period_resets(client, admin_h
 
 
 async def test_an_expired_key_is_refused_with_a_clear_reason(client, admin_headers):
+    future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    key_id, headers = await _key(client, admin_headers, expires_at=future)
+    # Ending a key now is a patch, not a create: a new key may not be born expired (#137).
     past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    key_id, headers = await _key(client, admin_headers, expires_at=past)
+    patched = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"expires_at": past}
+    )
+    assert patched.status_code == 200, patched.text
     refused = await client.post("/v1/chat/completions", headers=headers, json=_chat())
     assert refused.status_code == 401
     assert refused.json()["error"]["code"] == "key_expired"
@@ -136,3 +142,23 @@ async def test_a_key_holder_sees_its_own_limits(client, admin_headers):
     assert mine["limits"]["allowed_models"] == ["fake-model"]
     assert mine["limits"]["token_quota"] == 500
     assert mine["tokens_this_period"] == 0
+
+
+async def test_a_key_created_with_a_past_expiry_is_refused(client, admin_headers):
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    resp = await client.post(
+        "/admin/keys", headers=admin_headers, json={"name": "dead", "expires_at": past}
+    )
+    assert resp.status_code == 422, resp.text
+    assert "expires_at must be in the future" in resp.text
+
+
+async def test_a_patch_may_still_set_a_past_expiry(client, admin_headers):
+    future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    key_id, _ = await _key(client, admin_headers, expires_at=future)
+    past = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    resp = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"expires_at": past}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["expired"] is True

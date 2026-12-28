@@ -1871,9 +1871,15 @@ def _parse_expires(text: str) -> datetime | None:
     if value in ("never", "none", ""):
         return None
     if value[-1:] in _DURATION_UNITS and value[:-1].isdigit():
-        return datetime.now(timezone.utc) + timedelta(
-            seconds=int(value[:-1]) * _DURATION_UNITS[value[-1]]
-        )
+        try:
+            return datetime.now(timezone.utc) + timedelta(
+                seconds=int(value[:-1]) * _DURATION_UNITS[value[-1]]
+            )
+        except OverflowError as exc:
+            # A duration that large is a typo, not a date Python can hold.
+            raise typer.BadParameter(
+                "that duration is too long; use a shorter one or a date like 2026-12-31"
+            ) from exc
     try:
         moment = datetime.fromisoformat(value)
     except ValueError as exc:
@@ -1945,6 +1951,14 @@ def _describe_limits(key: Any) -> list[str]:
     return parts
 
 
+def _loggable(columns: dict[str, Any]) -> dict[str, Any]:
+    """Column values for the audit log, which stores JSON."""
+    return {
+        name: value.isoformat() if isinstance(value, datetime) else value
+        for name, value in columns.items()
+    }
+
+
 @keys_app.command("create")
 def keys_create(
     name: str = typer.Option(..., "--name", "-n", help="A label, e.g. the app that will use it."),
@@ -1977,7 +1991,7 @@ def keys_create(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Create an API key and print it. This is the only time it is ever shown."""
+    """Create an API key and print it."""
     if not 1 <= len(name) <= 100:
         raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
@@ -1992,6 +2006,13 @@ def keys_create(
         store_conversations=None if store_conversations else False,
         network=network,
     )
+    expiry = policy.get("expires_at")
+    if expiry is not None and expiry <= datetime.now(timezone.utc):
+        # A key created with a past expiry is dead before its first request. Updating a key
+        # to a past date stays allowed: that is how an expiry is brought forward.
+        raise typer.BadParameter(
+            "must be in the future when a key is created", param_hint="--expires"
+        )
 
     async def create(session: Any) -> tuple[Any, str]:
         vault_key = settings.admin_key if settings.api_key_reveal_enabled else None
@@ -2006,6 +2027,8 @@ def keys_create(
         return await _with_session(settings, create)
 
     key, raw_key = _run(migrate_then_create())
+    limits = _loggable({"rate_limit_per_min": limit, **policy})
+    _audit_cli(settings, "key.created", key.id, name=name, limits=limits)
 
     typer.secho(f"\n  {raw_key}\n", fg=typer.colors.GREEN, bold=True)
     typer.echo(f"  id           {key.id}")
@@ -2013,10 +2036,14 @@ def keys_create(
     typer.echo(f"  rate limit   {limit}/min")
     for part in _describe_limits(key):
         typer.echo(f"  limit        {part}")
-    typer.secho(
-        "\n  Store it now — only its hash is kept, so it cannot be shown again.\n",
-        fg=typer.colors.YELLOW,
-    )
+    if key.key_ciphertext:
+        note = (
+            "\n  Store it now. An encrypted copy is kept, so an admin can show it again "
+            "while LOCALGATE_API_KEY_REVEAL_ENABLED is true and the admin key is unchanged.\n"
+        )
+    else:
+        note = "\n  Store it now — only its hash is kept, so it cannot be shown again.\n"
+    typer.secho(note, fg=typer.colors.YELLOW)
 
 
 @keys_app.command("list")
@@ -2079,6 +2106,7 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
+    _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 
@@ -2143,6 +2171,7 @@ def keys_update(
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
+    _audit_cli(settings, "key.updated", key_id, name=key.name, changes=_loggable(columns))
     summary = [f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
     typer.secho(f"Updated {key_id}: " + " · ".join(summary), fg=typer.colors.GREEN)
 

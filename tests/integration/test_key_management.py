@@ -85,10 +85,18 @@ async def test_revoking_a_key_keeps_its_usage_history(client, admin_headers, api
     assert usage["request_count"] == 1
 
 
-async def test_unknown_key_id_is_a_clean_404_style_error(client, admin_headers):
-    resp = await client.delete("/admin/keys/does-not-exist", headers=admin_headers)
-    assert resp.status_code == 400
-    assert resp.json()["error"]["code"] == "key_not_found"
+async def test_unknown_key_id_returns_404(client, admin_headers):
+    for method, path, kwargs in (
+        ("get", "/admin/keys/does-not-exist", {}),
+        ("patch", "/admin/keys/does-not-exist", {"json": {"name": "renamed"}}),
+        ("delete", "/admin/keys/does-not-exist", {}),
+        ("post", "/admin/keys/does-not-exist/reveal", {}),
+    ):
+        resp = await getattr(client, method)(path, headers=admin_headers, **kwargs)
+        assert resp.status_code == 404, f"{method.upper()} {path} returned {resp.status_code}"
+        error = resp.json()["error"]
+        assert error["type"] == "not_found_error"
+        assert error["code"] == "key_not_found"
 
 
 async def test_invalid_key_is_rejected(client):

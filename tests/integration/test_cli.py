@@ -78,12 +78,23 @@ def test_db_current_on_an_unmigrated_database_says_what_to_do(env):
     assert "localgate db upgrade" in result.stdout
 
 
-def test_keys_create_prints_the_key_once_and_says_so(env):
+def test_keys_create_prints_the_key_and_reports_reveal_availability(env):
     result = runner.invoke(app, ["keys", "create", "--name", "my-app", "--rate-limit", "30"])
+    out = unstyle(result.stdout)
     assert result.exit_code == 0
-    assert "lg_" in result.stdout
-    assert "30/min" in result.stdout
-    assert "cannot be shown again" in result.stdout
+    assert "lg_" in out
+    assert "30/min" in out
+    assert "an admin can show it again" in out
+    assert "cannot be shown again" not in out
+
+
+def test_keys_create_says_cannot_be_shown_again_when_reveal_disabled(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_API_KEY_REVEAL_ENABLED", "false")
+    result = runner.invoke(app, ["keys", "create", "--name", "hidden-app", "--rate-limit", "30"])
+    out = unstyle(result.stdout)
+    assert result.exit_code == 0
+    assert "lg_" in out
+    assert "cannot be shown again" in out
 
 
 def test_keys_create_works_on_a_fresh_database_without_db_upgrade_first(env):
@@ -452,6 +463,23 @@ def test_bad_expiry_is_rejected(env):
     assert result.exit_code != 0
 
 
+def test_a_key_created_with_a_past_expiry_is_refused(env):
+    """A new key that is already dead is a mistake, not a choice (#137).
+
+    Ending a key now is `keys update --expires`, which is still allowed.
+    """
+    result = runner.invoke(app, ["keys", "create", "--name", "x", "--expires", "2020-01-01"])
+    assert result.exit_code == 2, result.output
+    assert "must be in the future" in unstyle(result.output)
+
+
+def test_a_duration_too_long_gives_an_error_not_a_traceback(env):
+    result = runner.invoke(app, ["keys", "create", "--name", "x", "--expires", "99999999999d"])
+    assert result.exit_code == 2, result.output
+    assert "too long" in unstyle(result.output)
+    assert "Traceback" not in result.output
+
+
 # ---------------------------------------------------------------- sharing
 
 
@@ -505,6 +533,48 @@ def test_account_changes_from_the_cli_are_audited(env):
     lines = result.stdout.splitlines()
     assert "user.deleted ana@example.com" in lines[0] and "cli" in lines[0]
     assert "user.created ana@example.com" in lines[1]
+
+
+def test_key_changes_from_the_cli_are_audited(env):
+    created = runner.invoke(
+        app, ["keys", "create", "--name", "my-app", "--expires", "2099-01-01", "--max-tokens", "64"]
+    )
+    raw_key = created.stdout.split()[0]
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+    # A date isn't JSON: unconverted, it would lose the whole entry without an error.
+    updated = runner.invoke(
+        app, ["keys", "update", key_id, "--expires", "2098-01-01", "--max-tokens", "0"]
+    )
+    revoked = runner.invoke(app, ["keys", "revoke", key_id])
+    assert (created.exit_code, updated.exit_code, revoked.exit_code) == (0, 0, 0)
+
+    output = runner.invoke(app, ["audit", "--json"]).stdout
+    events = json.loads(output)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "key.revoked", key_id),
+        ("cli", "key.updated", key_id),
+        ("cli", "key.created", key_id),
+    ]
+    assert events[2]["details"] == {
+        "name": "my-app",
+        "limits": {
+            "rate_limit_per_min": 60,
+            "max_tokens": 64,
+            "expires_at": "2099-01-01T00:00:00+00:00",
+        },
+    }
+    assert events[1]["details"] == {
+        "name": "my-app",
+        "changes": {"max_tokens": None, "expires_at": "2098-01-01T00:00:00+00:00"},
+    }
+    assert raw_key not in output
+
+
+@pytest.mark.parametrize("command", [["update", "--rate-limit", "5"], ["revoke"]])
+def test_an_unknown_key_leaves_no_audit_entry(env, command):
+    runner.invoke(app, ["db", "upgrade"])
+    assert runner.invoke(app, ["keys", *command, "no-such-id"]).exit_code == 1
+    assert json.loads(runner.invoke(app, ["audit", "--json"]).stdout) == []
 
 
 def test_audit_as_json(env):

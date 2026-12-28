@@ -6,10 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `DELETE /v1/conversations/{session_id}` deletes one of the calling key's conversations: its
+  messages, summaries and memory chunks. Usage records stay.
+
 ### Changed
 
 - Cover terminal audio playback, recording and unavailable-device errors with hardware-free tests.
-
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
@@ -25,6 +29,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   example and demonstrates normal chat, streaming and embeddings with LangChain.
 - Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
   streaming and memory through `X-Session-ID`.
+- `GET`, `PATCH`, and `DELETE /admin/keys/{id}`, and `POST /admin/keys/{id}/reveal`, now
+  return HTTP `404` (`not_found_error`, code `key_not_found`) instead of `400` when the
+  key id does not exist.
 
 ### Fixed
 
@@ -34,6 +41,24 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- Replay cached streamed token counts when the client asks for stream usage.
+- `localgate keys create` (and its help text and docs) now reports accurately whether an
+  encrypted copy of the key was stored so an admin can show it again, instead of always
+  claiming it cannot be shown again.
+- `keys create` and `POST /admin/keys` refuse an expiry that is not in the future: exit code 2
+  in the terminal and `422` from the API. A new key that is already dead was accepted without a
+  word. Ending a key now is still `keys update --expires` or a `PATCH`, which may set a past
+  date.
+- A duration too long for `--expires` (for example `99999999999d`) reports that it is too long
+  instead of failing with an `OverflowError` traceback.
+- Chats on Ollama no longer ignore `response_format`, `max_completion_tokens`,
+  `frequency_penalty` and `presence_penalty`, so JSON mode and JSON schemas work. A `format` or
+  `options` sent by the client still wins.
+- `localgate audit` and the dashboard's Activity page also show keys created, changed or revoked
+  in the terminal, with the name and limits. Only changes made in the dashboard or the admin API
+  were recorded.
+- With the prompt cache on, a repeated `web_search` chat keeps its `localgate` part with the
+  citations, streamed or not. The cached reply used to arrive without it.
 
 ## [1.4.0] — 2026-12-28
 

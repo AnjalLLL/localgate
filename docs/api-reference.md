@@ -179,12 +179,28 @@ A session belonging to a *different* key returns **404, not 403**. 403 would con
 session exists, letting a caller enumerate other keys' session ids by probing. Someone
 else's session and a session that never existed look identical from the outside.
 
+## `DELETE /v1/conversations/{session_id}`
+
+Deletes one of the calling key's sessions for good: its messages, summaries and memory
+chunks, all of them or none. Later chats with the same `X-Session-ID` start empty.
+
+```json
+{"session_id": "conversation-1", "deleted": true}
+```
+
+Usage records stay, because quotas are counted from them. Another key's session returns the
+same `404` as one that doesn't exist. Wait for a running reply to finish before you delete:
+a turn is stored right after its reply ends, so it would start the conversation again.
+
 ---
 
 ## `POST /admin/keys`
 
-Creates a key. **This is the only response that ever contains the raw key** — only a
-hash is stored, so it cannot be shown again.
+Creates a key. By default an encrypted copy is also stored so an admin can reveal it again
+via `POST /admin/keys/{id}/reveal` or the dashboard while
+`LOCALGATE_API_KEY_REVEAL_ENABLED=true` and the admin key is unchanged. When reveal is
+disabled or the default admin key is still in use, only a hash is stored and it cannot be
+shown again.
 
 ```bash
 curl -X POST http://localhost:8000/admin/keys \

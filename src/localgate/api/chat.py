@@ -54,7 +54,7 @@ from localgate.core.streaming import (
 )
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage
-from localgate.db.models import APIKey
+from localgate.db.models import APIKey, ConversationMessage
 from localgate.db.repositories.conversations import ConversationRepository, SummaryRepository
 from localgate.db.repositories.embeddings import EmbeddingRepository
 from localgate.db.repositories.usage import UsageRepository
@@ -158,7 +158,13 @@ async def chat_completions(
                 cached=True,
                 store_conversations=store,
             )
-            return _replay_cached(hit, model) if body.stream else hit
+            # The entry is shared, also with requests that didn't search, so the
+            # sources go into this reply only.
+            if body.stream:
+                return _replay_cached(
+                    hit, model, _web_trailer(web), include_usage=wants_stream_usage(payload)
+                )
+            return hit if web is None else {**hit, "localgate": web}
 
         metrics.cache_events_total.labels(outcome="miss").inc()
 
@@ -375,9 +381,6 @@ def _stream_and_record(
             store_conversations=store_conversations,
         )
 
-    trailer = None
-    if web is not None:
-        trailer = {"object": "chat.completion.chunk", "choices": [], "localgate": web}
     return relay_stream(
         started=started,
         lease=lease,
@@ -387,8 +390,15 @@ def _stream_and_record(
         payload=payload,
         render=lambda chunk: chunk if include_usage else _without_unasked_usage(chunk),
         record=record,
-        trailer=trailer,
+        trailer=_web_trailer(web),
     )
+
+
+def _web_trailer(web: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The last chunk of a stream that searched the web: its sources, or why there are none."""
+    if web is None:
+        return None
+    return {"object": "chat.completion.chunk", "choices": [], "localgate": web}
 
 
 @dataclass(frozen=True)
@@ -570,13 +580,12 @@ async def _record_turn(
         if store_conversations:
             convo_repo = ConversationRepository(session)
             await convo_repo.add_message(session_id, api_key_id, "user", user_text)
-            await convo_repo.add_message(session_id, api_key_id, "assistant", assistant_text)
-
-        if store_conversations and settings.memory_enabled and assistant_text:
-            await _store_memory(
-                session, backend, settings, session_id, api_key_id, user_text, assistant_text
+            reply = await convo_repo.add_message(
+                session_id, api_key_id, "assistant", assistant_text
             )
-            await maybe_summarize(session, backend, settings, session_id, api_key_id)
+            if settings.memory_enabled and assistant_text:
+                await _store_memory(session, backend, settings, reply, user_text)
+                await maybe_summarize(session, backend, settings, session_id, api_key_id)
 
         await UsageRepository(session).record(
             api_key_id=api_key_id,
@@ -595,10 +604,8 @@ async def _store_memory(
     session: AsyncSession,
     backend: InferenceBackend,
     settings: Settings,
-    session_id: str,
-    api_key_id: str,
+    reply: ConversationMessage,
     user_text: str,
-    assistant_text: str,
 ) -> None:
     """Chunk and embed the exchange so a later turn can recall it.
 
@@ -606,17 +613,19 @@ async def _store_memory(
     the caller can see. Losing one turn from memory is worth a log line, not a
     failed request.
     """
-    exchange = f"User: {user_text}\nAssistant: {assistant_text}"
+    exchange = f"User: {user_text}\nAssistant: {reply.content}"
     repo = EmbeddingRepository(session)
     chunks = chunk_text(exchange, settings.chunk_size, settings.chunk_overlap)
     try:
         vectors = await embed_texts(backend, chunks, settings.embedding_model)
         for chunk, vector in zip(chunks, vectors, strict=True):
-            await repo.add_chunk(session_id, api_key_id, chunk, vector)
+            await repo.add_chunk(reply.session_id, reply.api_key_id, chunk, vector, commit=False)
+        # All chunks or none: the conversation may have been deleted meanwhile.
+        await ConversationRepository(session).commit_if_stored(reply.id)
     except httpx.HTTPError as exc:
         logger.warning(
             "memory_write_failed",
-            session_id=session_id,
+            session_id=reply.session_id,
             embedding_model=settings.embedding_model,
             error=describe_backend_failure(exc, settings.backend_url, settings.backend_type),
         )
@@ -666,13 +675,19 @@ def _synthesize_response(
     }
 
 
-def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
+def _replay_cached(
+    response: dict[str, Any],
+    model: str,
+    trailer: dict[str, Any] | None = None,
+    *,
+    include_usage: bool = False,
+) -> StreamingResponse:
     """Replay a cached completion as SSE frames.
 
     A cache hit on a request that asked for ``stream: true`` still has to *look*
     like a stream: the client is parsing SSE and blocking on ``[DONE]``. The whole
     body arrives in a single frame, which is honest — there is nothing left to wait
-    for.
+    for. ``trailer`` is sent after it.
     """
     choice = (response.get("choices") or [{}])[0]
     message = choice.get("message") or {}
@@ -704,6 +719,11 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
                 ],
             }
         )
+        usage = response.get("usage")
+        if include_usage and isinstance(usage, dict):
+            yield sse_event({"choices": [], "usage": usage})
+        if trailer is not None:
+            yield sse_event(trailer)
         yield DONE
 
     return StreamingResponse(replay(), media_type="text/event-stream", headers=SSE_HEADERS)

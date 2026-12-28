@@ -72,6 +72,11 @@ class InvalidRequestError(LocalgateError):
     error_type = "invalid_request_error"
 
 
+class NotFoundError(LocalgateError):
+    status_code = status.HTTP_404_NOT_FOUND
+    error_type = "not_found_error"
+
+
 class BackendError(LocalgateError):
     """The inference backend was unreachable or returned a failure."""
 
