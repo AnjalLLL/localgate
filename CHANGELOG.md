@@ -6,10 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `DELETE /v1/conversations/{session_id}` deletes one of the calling key's conversations: its
+  messages, summaries and memory chunks. Usage records stay.
+
 ### Changed
 
 - Cover terminal audio playback, recording and unavailable-device errors with hardware-free tests.
-
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
@@ -31,11 +35,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.
-- With the prompt cache on, a repeated `web_search` chat keeps its `localgate` part with the
-  citations, streamed or not. The cached reply used to arrive without it.
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- With the prompt cache on, a repeated `web_search` chat keeps its `localgate` part with the
+  citations, streamed or not. The cached reply used to arrive without it.
 
 ## [1.4.0] — 2026-12-28
 

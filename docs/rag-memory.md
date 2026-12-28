@@ -137,6 +137,12 @@ The same applies on the write side: embedding happens after you already have you
 a failure there costs you nothing visible. The conversation history and the usage record are
 still written; only the memory chunk is lost.
 
+## Forgetting a conversation
+
+`DELETE /v1/conversations/{session_id}` with the key that owns the session deletes its
+messages, summaries and memory chunks together. Nothing of it can be recalled afterwards. See
+the [API reference](api-reference.md#delete-v1conversationssession_id).
+
 ## Turning it off
 
 ```bash

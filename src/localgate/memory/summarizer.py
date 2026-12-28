@@ -104,6 +104,10 @@ async def maybe_summarize(
         covers_until=to_summarize[-1].created_at,
         message_count=len(to_summarize),
     )
+    # The model took a while. If the conversation was deleted meanwhile, storing the
+    # summary would bring it back.
+    if not await convo_repo.commit_if_stored(to_summarize[-1].id):
+        return None
 
     # Store the summary as a retrievable chunk too, so a query that matches the
     # gist of an old exchange can surface the summary even when no verbatim chunk
@@ -111,8 +115,10 @@ async def maybe_summarize(
     try:
         vector = await embed_text(backend, summary.content, settings.embedding_model)
         await EmbeddingRepository(session).add_chunk(
-            session_id, api_key_id, summary.content, vector, kind="summary"
+            session_id, api_key_id, summary.content, vector, kind="summary", commit=False
         )
+        if not await convo_repo.commit_if_stored(to_summarize[-1].id):
+            return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("summary_embedding_failed", session_id=session_id, error=str(exc))
 
