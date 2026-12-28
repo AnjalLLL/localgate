@@ -14,9 +14,23 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- Request-duration and first-token latency histograms retain their short buckets and
+  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
+- `docs/configuration.md` now lists `LOCALGATE_TOOL_TIMEOUT_READ`, `_WRITE` and `_DELEGATE`
+  individually, and the `LOCALGATE_CANIOLLAMA_*` settings. A unit test fails when a `Settings`
+  field is missing from the page, except `LOCALGATE_BEHIND_TUNNEL`, which localgate sets itself.
+- `examples/langchain_example.py` reads the same environment variables as the OpenAI SDK
+  example and demonstrates normal chat, streaming and embeddings with LangChain.
+- Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
+  streaming and memory through `X-Session-ID`.
 
 ### Fixed
 
+- `localgate keys create` and `keys update` reject invalid numeric limits and create also
+  checks the key name length, matching the admin API. Zero still clears optional limits
+  on update.
+- `localgate keys usage` now exits with an error for an unknown key ID rather than
+  printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
 
 ## [1.4.0] — 2026-12-28

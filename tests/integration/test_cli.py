@@ -11,10 +11,15 @@ from datetime import datetime
 from unittest import mock
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 from uvicorn.importer import import_from_string
 
-from localgate.cli import app
+# Typer/Rich caches the terminal width when the CLI module is imported, and CI
+# runners can expose a width that splits option names in usage errors.
+os.environ["COLUMNS"] = "200"
+
+from localgate.cli import app  # noqa: E402
 
 runner = CliRunner()
 
@@ -123,6 +128,36 @@ def test_revoking_an_unknown_key_fails_loudly(env):
 
     result = runner.invoke(app, ["keys", "revoke", "no-such-key"])
     assert result.exit_code == 1
+
+
+def test_keys_usage_unknown_id_fails_like_revoke(env):
+    assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
+    missing_id = "no-such-key"
+    revoked = runner.invoke(app, ["keys", "revoke", missing_id])
+    usage = runner.invoke(app, ["keys", "usage", missing_id])
+    assert usage.exit_code == revoked.exit_code == 1
+    assert usage.stdout == ""
+    assert usage.stderr == revoked.stderr == "No API key with id 'no-such-key'.\n"
+
+
+def test_keys_usage_existing_unused_key_returns_zero_counts(env):
+    assert runner.invoke(app, ["keys", "create", "--name", "unused"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+    result = runner.invoke(app, ["keys", "usage", key_id])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "api_key_id": key_id,
+        "request_count": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "avg_latency_ms": 0.0,
+    }
+    # Revoking a key preserves its usage history.
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+    revoked = runner.invoke(app, ["keys", "usage", key_id])
+    assert revoked.exit_code == 0, revoked.output
+    assert json.loads(revoked.stdout) == json.loads(result.stdout)
 
 
 def test_running_against_an_unmigrated_database_says_how_to_fix_it(env):
@@ -297,6 +332,87 @@ def test_users_create_rejects_a_short_password(env):
 
 
 # ---------------------------------------------------------------- key limits
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--name", ""),
+        ("--name", "x" * 101),
+        *[
+            (option, value)
+            for option in ("--rate-limit", "--max-tokens", "--quota", "--max-concurrent")
+            for value in ("0", "-5")
+        ],
+    ],
+)
+def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
+    assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
+    args = ["keys", "create"] if option == "--name" else ["keys", "create", "--name", "x"]
+    result = runner.invoke(app, [*args, option, value], env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    assert option in unstyle(result.output + result.stderr)
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == []
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--rate-limit", "0"),
+        *[
+            (option, "-5")
+            for option in ("--rate-limit", "--max-tokens", "--quota", "--max-concurrent")
+        ],
+    ],
+)
+def test_keys_update_rejects_invalid_limits_without_changing_key(env, option, value):
+    assert runner.invoke(app, ["keys", "create", "--name", "x"]).exit_code == 0
+    before = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    result = runner.invoke(
+        app, ["keys", "update", before[0]["id"], option, value], env={"COLUMNS": "200"}
+    )
+    assert result.exit_code == 2, result.output
+    assert option in unstyle(result.output + result.stderr)
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == before
+
+
+def test_keys_update_zero_still_clears_optional_limits(env):
+    created = runner.invoke(
+        app,
+        [
+            "keys",
+            "create",
+            "--name",
+            "x",
+            "--max-tokens",
+            "20",
+            "--quota",
+            "10",
+            "--max-concurrent",
+            "2",
+        ],
+    )
+    assert created.exit_code == 0, created.output
+    before = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    assert len(before[0]["limits"]) == 3
+    updated = runner.invoke(
+        app,
+        [
+            "keys",
+            "update",
+            before[0]["id"],
+            "--max-tokens",
+            "0",
+            "--quota",
+            "0",
+            "--max-concurrent",
+            "0",
+        ],
+    )
+    assert updated.exit_code == 0, updated.output
+    after = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    assert after[0]["limits"] == []
+    assert after[0]["rate_limit_per_min"] == before[0]["rate_limit_per_min"]
 
 
 def test_keys_create_and_update_set_limits(env):
