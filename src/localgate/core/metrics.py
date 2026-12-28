@@ -29,6 +29,13 @@ request_duration_seconds = Histogram(
     registry=REGISTRY,
 )
 
+time_to_first_token_seconds = Histogram(
+    "localgate_time_to_first_token_seconds",
+    "Time to the first text in a streamed reply, including the wait for a free slot.",
+    ["model"],
+    registry=REGISTRY,
+)
+
 tokens_total = Counter(
     "localgate_tokens_total",
     "Tokens accounted by the gateway, by direction.",

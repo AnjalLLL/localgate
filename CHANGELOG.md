@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `/metrics` reports the wait for the first text in streamed chat and text completions by
+  model, including queue time. The histogram skips cached replies and streams without text.
 - `GET /v1/models/{model}` retrieves a single model or alias from the calling key's model list,
   including IDs such as `org/model`.
 
