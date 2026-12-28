@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `keys create` and `POST /admin/keys` refuse an expiry that is not in the future: exit code 2
+  in the terminal and `422` from the API. A new key that is already dead was accepted without a
+  word. Ending a key now is still `keys update --expires` or a `PATCH`, which may set a past
+  date.
+- A duration too long for `--expires` (for example `99999999999d`) reports that it is too long
+  instead of failing with an `OverflowError` traceback.
+
 ### Changed
 
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with

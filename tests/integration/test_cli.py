@@ -452,6 +452,23 @@ def test_bad_expiry_is_rejected(env):
     assert result.exit_code != 0
 
 
+def test_a_key_created_with_a_past_expiry_is_refused(env):
+    """A new key that is already dead is a mistake, not a choice (#137).
+
+    Ending a key now is `keys update --expires`, which is still allowed.
+    """
+    result = runner.invoke(app, ["keys", "create", "--name", "x", "--expires", "2020-01-01"])
+    assert result.exit_code == 2, result.output
+    assert "must be in the future" in unstyle(result.output)
+
+
+def test_a_duration_too_long_gives_an_error_not_a_traceback(env):
+    result = runner.invoke(app, ["keys", "create", "--name", "x", "--expires", "99999999999d"])
+    assert result.exit_code == 2, result.output
+    assert "too long" in unstyle(result.output)
+    assert "Traceback" not in result.output
+
+
 # ---------------------------------------------------------------- sharing
 
 

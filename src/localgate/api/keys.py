@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -61,6 +61,14 @@ class KeyLimits(BaseModel):
 class CreateKeyRequest(KeyLimits):
     name: str = Field(..., min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
+
+    @field_validator("expires_at")
+    @classmethod
+    def _expiry_in_the_future(cls, value: datetime | None) -> datetime | None:
+        """Refuse a new key that is already dead. End a key by updating or revoking it."""
+        if value is not None and as_utc(value) <= datetime.now(timezone.utc):
+            raise ValueError("expires_at must be in the future when a key is created")
+        return value
 
 
 class UpdateKeyRequest(KeyLimits):
