@@ -42,6 +42,45 @@ def test_to_native_request_converts_tool_history_and_options():
     assert body["stream"] is False
 
 
+def test_to_native_request_fills_tool_name_from_matching_call_id():
+    request = {
+        "model": "qwen",
+        "messages": [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "get_weather", "arguments": '{"city": "Oslo"}'},
+                    },
+                    {
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {"name": "get_time", "arguments": '{"tz": "UTC"}'},
+                    },
+                ],
+            },
+            {"role": "tool", "tool_call_id": "call_2", "content": "12:00"},
+            {"role": "tool", "tool_call_id": "call_1", "content": "18 degrees"},
+            {
+                "role": "tool",
+                "tool_call_id": "call_1",
+                "name": "explicit_name",
+                "content": "override",
+            },
+            {"role": "tool", "tool_call_id": "call_unknown", "content": "mystery"},
+        ],
+    }
+    body = to_native_request(request, stream=False)
+    assert body["messages"][1]["tool_name"] == "get_time"
+    assert body["messages"][2]["tool_name"] == "get_weather"
+    assert body["messages"][3]["tool_name"] == "explicit_name"
+    assert body["messages"][4]["content"] == "mystery"
+    assert "tool_name" not in body["messages"][4]
+
+
 @pytest.mark.parametrize(
     ("sent", "options"),
     [
