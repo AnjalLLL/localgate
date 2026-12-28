@@ -31,6 +31,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   on update.
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
+- `localgate audit` and the dashboard's Activity page also show keys created, changed or revoked
+  in the terminal, with the name and limits. Only changes made in the dashboard or the admin API
+  were recorded.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
 
 ## [1.4.0] — 2026-12-28

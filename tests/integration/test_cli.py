@@ -507,6 +507,48 @@ def test_account_changes_from_the_cli_are_audited(env):
     assert "user.created ana@example.com" in lines[1]
 
 
+def test_key_changes_from_the_cli_are_audited(env):
+    created = runner.invoke(
+        app, ["keys", "create", "--name", "my-app", "--expires", "2099-01-01", "--max-tokens", "64"]
+    )
+    raw_key = created.stdout.split()[0]
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+    # A date isn't JSON: unconverted, it would lose the whole entry without an error.
+    updated = runner.invoke(
+        app, ["keys", "update", key_id, "--expires", "2098-01-01", "--max-tokens", "0"]
+    )
+    revoked = runner.invoke(app, ["keys", "revoke", key_id])
+    assert (created.exit_code, updated.exit_code, revoked.exit_code) == (0, 0, 0)
+
+    output = runner.invoke(app, ["audit", "--json"]).stdout
+    events = json.loads(output)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "key.revoked", key_id),
+        ("cli", "key.updated", key_id),
+        ("cli", "key.created", key_id),
+    ]
+    assert events[2]["details"] == {
+        "name": "my-app",
+        "limits": {
+            "rate_limit_per_min": 60,
+            "max_tokens": 64,
+            "expires_at": "2099-01-01T00:00:00+00:00",
+        },
+    }
+    assert events[1]["details"] == {
+        "name": "my-app",
+        "changes": {"max_tokens": None, "expires_at": "2098-01-01T00:00:00+00:00"},
+    }
+    assert raw_key not in output
+
+
+@pytest.mark.parametrize("command", [["update", "--rate-limit", "5"], ["revoke"]])
+def test_an_unknown_key_leaves_no_audit_entry(env, command):
+    runner.invoke(app, ["db", "upgrade"])
+    assert runner.invoke(app, ["keys", *command, "no-such-id"]).exit_code == 1
+    assert json.loads(runner.invoke(app, ["audit", "--json"]).stdout) == []
+
+
 def test_audit_as_json(env):
     runner.invoke(app, ["db", "upgrade"])
     empty = runner.invoke(app, ["audit", "--json"])
