@@ -18,6 +18,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate health` now checks every backend in `LOCALGATE_BACKENDS` (printing each
   entry's name, address and model count on its own line and exiting with 1 if any is
   unreachable) instead of checking `LOCALGATE_BACKEND_URL`.
+- `avg_latency_ms` in `/v1/usage` and `/admin/usage` was too low. Embeddings now record how long
+  they took, and replies from the cache no longer count as 0 ms in the average.
 
 ## [1.5.0] — 2026-12-28
 

@@ -7,6 +7,8 @@ embed text through the same base URL and the same key as everything else.
 
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +48,7 @@ async def create_embeddings(
             return await target.backend.embed_many(inputs, model, dimensions=body.dimensions)
         return await target.backend.embed_many(inputs, model)
 
+    started = time.perf_counter()
     try:
         vectors = await call_with_failover(
             targets,
@@ -55,13 +58,18 @@ async def create_embeddings(
         )
     except ClientGone:
         return Response(status_code=499)
+    latency_ms = int((time.perf_counter() - started) * 1000)
 
     # Embeddings consume backend capacity like any other call, so they are billed
     # against the key. Leaving them out would let a client embed without limit and
     # would make the usage dashboard under-report the load that key actually caused.
     prompt_tokens = sum(count_tokens(text) for text in inputs)
     await UsageRepository(session).record(
-        api_key_id=api_key.id, model=model, prompt_tokens=prompt_tokens, completion_tokens=0
+        api_key_id=api_key.id,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=0,
+        latency_ms=latency_ms,
     )
     metrics.tokens_total.labels(model=model, direction="prompt").inc(prompt_tokens)
 
