@@ -238,6 +238,13 @@ def serve(
     ),
 ) -> None:
     """Start the gateway — shared with the other devices on your network."""
+    if forwarded_allow_ips is not None and not proxy_headers:
+        typer.secho(
+            "--forwarded-allow-ips requires --proxy-headers.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
     new_admin_key = _ensure_admin_key()
     settings = _settings()
     # Sharing is the point of a gateway, so it's the default — unless the address
@@ -281,11 +288,10 @@ def serve(
         "host": bind_host,
         "port": bind_port,
         "log_config": None,  # localgate configures structlog itself
+        "proxy_headers": proxy_headers,
     }
-    if proxy_headers:
-        common["proxy_headers"] = True
-        if forwarded_allow_ips is not None:
-            common["forwarded_allow_ips"] = forwarded_allow_ips
+    if proxy_headers and forwarded_allow_ips is not None:
+        common["forwarded_allow_ips"] = forwarded_allow_ips
 
     discovery_enabled = settings.discovery_enabled or not is_loopback_host(bind_host)
     if workers <= 1 and not reload:
