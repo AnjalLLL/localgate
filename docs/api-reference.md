@@ -286,7 +286,14 @@ fixing nothing.
 
 Prometheus metrics: `localgate_requests_total`, `localgate_request_duration_seconds`,
 `localgate_time_to_first_token_seconds`, `localgate_tokens_total`, `localgate_backend_errors_total`,
-`localgate_cache_events_total`, `localgate_rate_limited_total`, `localgate_backend_up`.
+`localgate_cache_events_total`, `localgate_rate_limited_total`, `localgate_backend_up`,
+`localgate_inference_active{backend}`, `localgate_inference_queued{backend}` and
+`localgate_queue_rejected_total{backend,reason}`.
+
+`localgate_inference_active` counts the requests using a slot, `localgate_inference_queued`
+the requests waiting for one, and `localgate_queue_rejected_total` separates a full queue
+from a wait that hit `LOCALGATE_QUEUE_TIMEOUT`. `LOCALGATE_MAX_CONCURRENT_REQUESTS` sets the
+slots per backend and `LOCALGATE_MAX_QUEUE` the waiters.
 
 `localgate_time_to_first_token_seconds` measures the wait for the first text on streamed
 chat and text completions, including time in the queue. It records one observation per
