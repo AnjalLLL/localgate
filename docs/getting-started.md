@@ -47,7 +47,7 @@ uv run localgate db upgrade
 uv run localgate keys create --name my-app
 ```
 
-That prints the key **once**:
+That prints the key:
 
 ```
   lg_9f3a2b1c8d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a
@@ -56,11 +56,12 @@ That prints the key **once**:
   name         my-app
   rate limit   60/min
 
-  Store it now — only its hash is kept, so it cannot be shown again.
+  Store it now. An encrypted copy is kept, so an admin can show it again while LOCALGATE_API_KEY_REVEAL_ENABLED is true and the admin key is unchanged.
 ```
 
-Only a SHA-256 hash is stored, so there is genuinely no way to recover it later.
-Losing it means revoking that key and creating another.
+When `LOCALGATE_API_KEY_REVEAL_ENABLED=false` or the default admin key is still in use,
+only a SHA-256 hash is stored and the key cannot be shown again — losing it means revoking
+that key and creating another.
 
 ## 5. Start the gateway
 

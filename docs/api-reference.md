@@ -183,8 +183,11 @@ else's session and a session that never existed look identical from the outside.
 
 ## `POST /admin/keys`
 
-Creates a key. **This is the only response that ever contains the raw key** — only a
-hash is stored, so it cannot be shown again.
+Creates a key. By default an encrypted copy is also stored so an admin can reveal it again
+via `POST /admin/keys/{id}/reveal` or the dashboard while
+`LOCALGATE_API_KEY_REVEAL_ENABLED=true` and the admin key is unchanged. When reveal is
+disabled or the default admin key is still in use, only a hash is stored and it cannot be
+shown again.
 
 ```bash
 curl -X POST http://localhost:8000/admin/keys \

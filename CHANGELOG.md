@@ -26,6 +26,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate keys create` (and its help text and docs) now reports accurately whether an
+  encrypted copy of the key was stored so an admin can show it again, instead of always
+  claiming it cannot be shown again.
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.

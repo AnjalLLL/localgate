@@ -78,12 +78,23 @@ def test_db_current_on_an_unmigrated_database_says_what_to_do(env):
     assert "localgate db upgrade" in result.stdout
 
 
-def test_keys_create_prints_the_key_once_and_says_so(env):
+def test_keys_create_prints_the_key_and_reports_reveal_availability(env):
     result = runner.invoke(app, ["keys", "create", "--name", "my-app", "--rate-limit", "30"])
+    out = unstyle(result.stdout)
     assert result.exit_code == 0
-    assert "lg_" in result.stdout
-    assert "30/min" in result.stdout
-    assert "cannot be shown again" in result.stdout
+    assert "lg_" in out
+    assert "30/min" in out
+    assert "an admin can show it again" in out
+    assert "cannot be shown again" not in out
+
+
+def test_keys_create_says_cannot_be_shown_again_when_reveal_disabled(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_API_KEY_REVEAL_ENABLED", "false")
+    result = runner.invoke(app, ["keys", "create", "--name", "hidden-app", "--rate-limit", "30"])
+    out = unstyle(result.stdout)
+    assert result.exit_code == 0
+    assert "lg_" in out
+    assert "cannot be shown again" in out
 
 
 def test_keys_create_works_on_a_fresh_database_without_db_upgrade_first(env):
