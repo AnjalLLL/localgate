@@ -200,6 +200,43 @@ def test_health_exits_nonzero_when_the_backend_is_unreachable(env, monkeypatch):
     assert "unreachable" in result.stdout
 
 
+def test_health_checks_every_entry_in_localgate_backends(env, monkeypatch):
+    backends = [
+        {"name": "gpu-ok", "type": "fake", "url": "http://gpu-ok.local:11434"},
+        {"name": "gpu-down", "type": "ollama", "url": "http://127.0.0.1:1"},
+    ]
+    monkeypatch.setenv("LOCALGATE_BACKENDS", json.dumps(backends))
+    # Point the single-backend setting elsewhere to confirm LOCALGATE_BACKENDS wins.
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://ignored-single.local:11434")
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health"])
+    assert result.exit_code == 1
+    lines = [line for line in result.stdout.splitlines() if "backend" in line]
+    assert len(lines) == 2
+    assert lines[0] == "✓ backend  gpu-ok (fake at http://gpu-ok.local:11434) (1 model)"
+    assert "gpu-down" in lines[1]
+    assert "http://127.0.0.1:1" in lines[1]
+    assert "unreachable" in lines[1]
+    assert "ignored-single.local" not in result.stdout
+
+
+def test_health_succeeds_when_all_localgate_backends_are_reachable(env, monkeypatch):
+    backends = [
+        {"name": "gpu-a", "type": "fake", "url": "http://gpu-a.local:11434"},
+        {"name": "gpu-b", "type": "fake", "url": "http://gpu-b.local:11434"},
+    ]
+    monkeypatch.setenv("LOCALGATE_BACKENDS", json.dumps(backends))
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health"])
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.stdout.splitlines() if "backend" in line]
+    assert len(lines) == 2
+    assert lines[0] == "✓ backend  gpu-a (fake at http://gpu-a.local:11434) (1 model)"
+    assert lines[1] == "✓ backend  gpu-b (fake at http://gpu-b.local:11434) (1 model)"
+
+
 def test_a_bad_config_is_a_readable_message_not_a_traceback(env, monkeypatch):
     monkeypatch.setenv("LOCALGATE_ENVIRONMENT", "production")
     monkeypatch.setenv("LOCALGATE_ADMIN_KEY", "change-me-in-production")
@@ -694,6 +731,81 @@ def test_serve_workers_know_the_port_they_are_on(fresh, child_apps):
     ((kwargs, settings),) = child_apps
     assert kwargs["workers"] == 2
     assert settings.port == 9000
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_proxy_headers", "expected_allow_ips"),
+    [
+        ([], False, None),
+        (["--no-proxy-headers"], False, None),
+        (["--proxy-headers"], True, None),
+        (["--proxy-headers", "--forwarded-allow-ips", "127.0.0.1"], True, "127.0.0.1"),
+    ],
+)
+def test_serve_always_passes_proxy_headers_to_uvicorn(
+    fresh, monkeypatch, extra_args, expected_proxy_headers, expected_allow_ips
+):
+    started: list[dict] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: started.append(kwargs))
+    result = runner.invoke(app, ["serve", "--local", *extra_args])
+    assert result.exit_code == 0, result.output
+    assert started[0]["proxy_headers"] is expected_proxy_headers
+    assert started[0].get("forwarded_allow_ips") == expected_allow_ips
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["--forwarded-allow-ips", "127.0.0.1"],
+        ["--no-proxy-headers", "--forwarded-allow-ips", "*"],
+    ],
+)
+def test_serve_rejects_forwarded_allow_ips_without_proxy_headers(fresh, monkeypatch, extra_args):
+    started: list[dict] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: started.append(kwargs))
+    result = runner.invoke(app, ["serve", "--local", *extra_args])
+    assert result.exit_code == 2
+    assert "--forwarded-allow-ips requires --proxy-headers" in result.output
+    assert started == []
+
+
+def test_serve_public_with_proxy_headers_off_still_treats_tunnel_requests_as_internet(
+    fresh, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from localgate import cli
+    from localgate.core.netinfo import client_address, is_internet_request, via_tunnel
+
+    class FakeTunnel:
+        url = "https://quiet-forest.trycloudflare.com"
+
+        def stop(self):
+            pass
+
+    captured: list[tuple[object, dict]] = []
+    monkeypatch.setattr(cli, "_start_tunnel", lambda port: FakeTunnel())
+    monkeypatch.setattr(
+        "localgate.cli.share_urls",
+        lambda port, public_url=None: [{"label": "Public", "url": public_url}],
+    )
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: captured.append((app, kwargs)))
+
+    result = runner.invoke(app, ["serve", "--local", "--public"])
+    assert result.exit_code == 0, result.output
+    application, kwargs = captured[0]
+    assert kwargs["proxy_headers"] is False
+
+    # With proxy_headers=False uvicorn leaves request.client.host as 127.0.0.1,
+    # so via_tunnel() identifies the Cloudflare tunnel request and its real caller IP.
+    req = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"cf-connecting-ip": "203.0.113.9"},
+        app=application,
+    )
+    assert via_tunnel(req) is True
+    assert client_address(req) == "203.0.113.9"
+    assert is_internet_request(req) is True
 
 
 def test_keys_can_be_limited_to_a_network(env):
