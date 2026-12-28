@@ -1,17 +1,18 @@
-"""OpenAI-compatible ``POST /v1/embeddings``.
+"""``POST /v1/embeddings`` — exposes the backend's embedding model to clients.
 
-Resolves a single backend through the pool, embeds every input with
-that backend's embedding model, and records the call against the
-caller's usage. OpenAI sends ``input`` as either one string or a list
-of strings; ``body.inputs()`` normalises both.
+The memory layer calls the backend directly rather than looping back through this
+route. It exists so a client that already points an OpenAI SDK at localgate can
+embed text through the same base URL and the same key as everything else.
 """
 
 from __future__ import annotations
 
 import base64
 import struct
+import time
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import enforce_rate_limit, get_session
@@ -19,6 +20,7 @@ from localgate.core import metrics
 from localgate.core.backend_pool import PooledBackend, call_with_failover
 from localgate.core.errors import InvalidRequestError
 from localgate.core.key_policy import enforce_key_access
+from localgate.core.streaming import ClientGone, until_disconnected
 from localgate.core.token_counter import count_tokens
 from localgate.core.types import EmbeddingItem, EmbeddingsRequest, EmbeddingsResponse, Usage
 from localgate.db.models import APIKey
@@ -28,14 +30,8 @@ router = APIRouter(tags=["embeddings"])
 
 
 def _encode(vector: list[float], encoding_format: str) -> list[float] | str:
-    """Encode one vector the way the client asked for it.
-
-    ``base64`` is the little-endian float32 byte string OpenAI returns,
-    which is what the OpenAI SDKs decode back into floats.
-    """
     if encoding_format == "base64":
-        packed = struct.pack(f"<{len(vector)}f", *vector)
-        return base64.b64encode(packed).decode("ascii")
+        return base64.b64encode(struct.pack(f"<{len(vector)}f", *vector)).decode("ascii")
     return vector
 
 
@@ -45,57 +41,62 @@ async def create_embeddings(
     request: Request,
     api_key: APIKey = Depends(enforce_rate_limit),
     session: AsyncSession = Depends(get_session),
-) -> EmbeddingsResponse:
+) -> EmbeddingsResponse | Response:
     settings = request.app.state.settings
-    pool = request.app.state.pool
-
-    # Only the configured embedding model is served, whatever name the
-    # client asks for; the response reports the resolved model.
-    model = settings.embedding_model
-
+    model = settings.resolve_model(body.model) if body.model else settings.embedding_model
     await enforce_key_access(
-        api_key, body.model, model, session, check_model=body.model != model
+        api_key, body.model, model, session, check_model=body.model is not None
     )
 
     inputs = body.inputs()
-    if not inputs:
-        raise InvalidRequestError("input must not be empty", param="input")
+    targets = await request.app.state.pool.route(model)
 
-    targets = await pool.route(model)
+    async def embed_all(target: PooledBackend) -> list[list[float]]:
+        if body.dimensions is not None and target.backend.accepts_dimensions:
+            return await target.backend.embed_many(inputs, model, dimensions=body.dimensions)
+        return await target.backend.embed_many(inputs, model)
 
-    async def embed_all(backend: PooledBackend) -> list[list[float]]:
-        return await backend.embed(inputs, dimensions=body.dimensions)
+    started = time.perf_counter()
+    try:
+        vectors = await call_with_failover(
+            targets,
+            api_key.id,
+            api_key.max_concurrent,
+            lambda target: until_disconnected(request, embed_all(target)),
+        )
+    except ClientGone:
+        return Response(status_code=499)
+    latency_ms = int((time.perf_counter() - started) * 1000)
 
-    vectors = await call_with_failover(
-        targets, embed_all, pool=pool, request_id=request.state.request_id
-    )
-
-    # Billing counts input tokens only; an embedding call has no
-    # completion side, so the usage row leaves those columns at zero.
+    # Embeddings consume backend capacity like any other call, so they are billed
+    # against the key. Leaving them out would let a client embed without limit and
+    # would make the usage dashboard under-report the load that key actually caused.
     prompt_tokens = sum(count_tokens(text) for text in inputs)
     await UsageRepository(session).record(
         api_key_id=api_key.id,
         model=model,
         prompt_tokens=prompt_tokens,
         completion_tokens=0,
-        endpoint="embeddings",
+        latency_ms=latency_ms,
     )
-    await session.commit()
-    metrics.tokens_total.labels(model=model, kind="prompt").inc(prompt_tokens)
+    metrics.tokens_total.labels(model=model, direction="prompt").inc(prompt_tokens)
 
-    # OpenAI honours ``dimensions`` by shortening the vector; only some
-    # backends do that themselves, so trim here too when needed.
+    # Checked last: the backend did the work, so it is billed even if the size is wrong.
     if body.dimensions is not None:
-        vectors = [vector[: body.dimensions] for vector in vectors]
+        for vector in vectors:
+            if len(vector) != body.dimensions:
+                raise InvalidRequestError(
+                    f"'{model}' returned embeddings with {len(vector)} dimensions instead of "
+                    f"{body.dimensions}. The model or its backend can't provide that size: "
+                    f"ask for {len(vector)}, or leave `dimensions` out.",
+                    code="unsupported_dimensions",
+                )
 
     return EmbeddingsResponse(
         model=model,
         data=[
-            EmbeddingItem(
-                index=index,
-                embedding=_encode(vector, body.encoding_format),
-            )
-            for index, vector in enumerate(vectors)
+            EmbeddingItem(index=i, embedding=_encode(vector, body.encoding_format))
+            for i, vector in enumerate(vectors)
         ],
         usage=Usage(prompt_tokens=prompt_tokens, total_tokens=prompt_tokens),
     )

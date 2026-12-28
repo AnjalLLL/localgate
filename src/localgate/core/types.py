@@ -80,20 +80,34 @@ class ChatCompletionRequest(BaseModel):
         return payload
 
 
+def _texts(items: list[str] | list[int] | list[list[int]]) -> list[str]:
+    """Texts from a list of strings, a flat list of token ids (one text) or a list of id lists."""
+    texts: list[str] = []
+    single: list[int] = []  # a flat list of ids is one text
+    for item in items:
+        if isinstance(item, int):
+            single.append(item)
+        else:
+            texts.append(item if isinstance(item, str) else decode_tokens(item))
+    return [decode_tokens(single)] if single else texts
+
+
 class CompletionRequest(BaseModel):
     """Body of the legacy ``POST /v1/completions``."""
 
     model_config = ConfigDict(extra="allow")
 
     model: str | None = None
-    prompt: str | list[str]
+    prompt: str | list[str] | list[int] | list[list[int]]
     stream: bool = False
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 
     def prompts(self) -> list[str]:
-        """The prompts to complete, each on its own."""
-        return [self.prompt] if isinstance(self.prompt, str) else self.prompt
+        """The prompts to complete, each on its own. Token ids are decoded, because a
+        local model has its own tokenizer and couldn't use them: a flat list of ids is
+        one prompt, a list of id lists is several."""
+        return [self.prompt] if isinstance(self.prompt, str) else _texts(self.prompt)
 
 
 class EmbeddingsRequest(BaseModel):
@@ -104,21 +118,12 @@ class EmbeddingsRequest(BaseModel):
     model: str | None = None
     input: str | list[str] | list[int] | list[list[int]]
     dimensions: int | None = Field(default=None, ge=1)
-        encoding_format: Literal["float", "base64"] = "float"
+    encoding_format: Literal["float", "base64"] = "float"
 
     def inputs(self) -> list[str]:
         """The texts to embed. Token ids are decoded, because a local model has its
         own tokenizer and couldn't use them."""
-        if isinstance(self.input, str):
-            return [self.input]
-        texts: list[str] = []
-        single: list[int] = []  # a flat list of ids is one text
-        for item in self.input:
-            if isinstance(item, int):
-                single.append(item)
-            else:
-                texts.append(item if isinstance(item, str) else decode_tokens(item))
-        return [decode_tokens(single)] if single else texts
+        return [self.input] if isinstance(self.input, str) else _texts(self.input)
 
 
 class Usage(BaseModel):
@@ -171,4 +176,4 @@ class CompletionResponse(BaseModel):
     created: int = Field(default_factory=lambda: int(time.time()))
     model: str
     choices: list[CompletionChoice]
-    usage: Us
+    usage: Usage
