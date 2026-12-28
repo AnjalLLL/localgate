@@ -19,6 +19,7 @@ matter for stored memory: it is compared by cosine similarity.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -139,6 +140,11 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
             body[key] = request[key]
     if "think" not in body and request.get("reasoning_effort") is not None:
         effort = request["reasoning_effort"]
+        # Match Ollama's OpenAI compatibility aliases on the native route.
+        if effort == "minimal":
+            effort = "low"
+        elif effort in ("xhigh", "ultra"):
+            effort = "max"
         body["think"] = False if effort == "none" else effort
     if "format" not in body:
         native_format = _native_format(request.get("response_format"))
@@ -192,6 +198,7 @@ def from_native_response(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion",
+        "created": int(time.time()),
         "model": body.get("model"),
         "choices": [
             {
@@ -232,6 +239,12 @@ class OllamaBackend(OpenAICompatBackend):
             return
         body = to_native_request(request, stream=True)
         tool_index = 0
+        shared = {
+            "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": body["model"],
+        }
         async with self._client.stream("POST", "/api/chat", json=body) as resp:
             await _raise_for_stream_status(resp)
             async for line in resp.aiter_lines():
@@ -255,7 +268,7 @@ class OllamaBackend(OpenAICompatBackend):
                     calls = _openai_tool_calls(native["tool_calls"], tool_index)
                     tool_index += len(calls)
                     delta["tool_calls"] = calls
-                out: dict[str, Any] = {"choices": [{"index": 0, "delta": delta}]}
+                out: dict[str, Any] = {**shared, "choices": [{"index": 0, "delta": delta}]}
                 if frame.get("done"):
                     out["choices"][0]["finish_reason"] = _finish_reason(frame, tool_index > 0)
                     out["usage"] = _usage(frame)

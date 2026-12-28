@@ -2,6 +2,7 @@
 (so `num_ctx` actually reaches the model), translated to and from the OpenAI shape."""
 
 import json
+import time
 
 import httpx
 import pytest
@@ -145,7 +146,10 @@ def test_from_native_response_produces_openai_tool_calls_and_usage():
         "prompt_eval_count": 10,
         "eval_count": 3,
     }
+    before = int(time.time())
     out = from_native_response(body)
+    assert before <= out["created"] <= int(time.time())
+    assert type(out["created"]) is int
     choice = out["choices"][0]
     assert choice["finish_reason"] == "tool_calls"
     call = choice["message"]["tool_calls"][0]
@@ -200,7 +204,20 @@ async def test_native_stream_yields_openai_deltas_with_indexed_tool_calls():
         base_url="http://ollama", transport=httpx.MockTransport(handler)
     )
     request = {"model": "m", "messages": [], "options": {"num_ctx": 1}}
+    before = int(time.time())
     chunks = [c async for c in backend.chat_stream(request)]
+    assert len(chunks) == len(frames)
+    first = chunks[0]
+    assert first["id"].startswith("chatcmpl-")
+    assert before <= first["created"] <= int(time.time())
+    assert type(first["created"]) is int
+    for chunk in chunks:
+        assert chunk["id"] == first["id"]
+        assert chunk["created"] == first["created"]
+        assert chunk["object"] == "chat.completion.chunk"
+        assert chunk["model"] == request["model"]
+    second = [c async for c in backend.chat_stream(request)]
+    assert second[0]["id"] != first["id"]
     text = "".join(c["choices"][0]["delta"].get("content", "") for c in chunks)
     assert text == "Hello"
     calls = [tc for c in chunks for tc in c["choices"][0]["delta"].get("tool_calls", [])]
@@ -230,12 +247,17 @@ async def test_generic_backend_strips_native_only_keys():
     ("sent", "expected"),
     [
         ({"reasoning_effort": "none"}, False),
+        ({"reasoning_effort": "minimal"}, "low"),
         ({"reasoning_effort": "low"}, "low"),
         ({"reasoning_effort": "medium"}, "medium"),
         ({"reasoning_effort": "high"}, "high"),
+        ({"reasoning_effort": "xhigh"}, "max"),
+        ({"reasoning_effort": "ultra"}, "max"),
+        ({"reasoning_effort": "max"}, "max"),
         ({"think": False, "reasoning_effort": "high"}, False),
         ({"think": True, "reasoning_effort": "none"}, True),
         ({"think": "low"}, "low"),
+        ({"think": "xhigh", "reasoning_effort": "minimal"}, "xhigh"),
     ],
 )
 def test_native_think_option_preserves_explicit_client_selection(sent, expected):
