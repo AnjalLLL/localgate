@@ -10,6 +10,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
+- Document the queue metrics in the deployment and API references:
+  `localgate_inference_active`, `localgate_inference_queued` and
+  `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
+  slots and queue.
 
 ## [1.4.0] — 2026-12-28
 
