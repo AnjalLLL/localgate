@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] — 2026-12-28
 
 ### Added
 
@@ -12,10 +12,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
   model, including queue time. The histogram skips cached replies and streams without text.
 - `GET /v1/models/{model}` retrieves a single model or alias from the calling key's model list,
   including IDs such as `org/model`.
+- `/v1/completions` accepts token ids as `prompt`: a list of ids is one prompt, and a list of
+  lists is several. They are read as `cl100k_base`, and an id that doesn't exist gives a 400.
+- `localgate discover --json` prints the gateways it finds as JSON.
+- Python 3.14 is supported.
 
 ### Changed
 
-- `/v1/completions` accepts token ids as `prompt`: a list of ids is one prompt and a list of id lists is several. They are read as `cl100k_base`, like the ids of `/v1/embeddings`, and an id that doesn't exist gives a 400.
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
   as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
   several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
@@ -25,7 +28,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- A client that hangs up while waiting for a non-streamed reply (`/v1/chat/completions`, `/v1/completions`) now stops the backend call and frees its slot, as `docs/sharing.md` says. The request-context, trusted-network and security-header middlewares were `BaseHTTPMiddleware`s, behind which the disconnect was never seen; they are plain ASGI middlewares now, with the same behaviour.
+- A client that hangs up while waiting for a non-streamed reply stops the backend and frees its
+  slot, as `docs/sharing.md` says. The backend used to finish the reply first.
 - `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
   code changes. It used to exit with code 3 and no message.
 - With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
