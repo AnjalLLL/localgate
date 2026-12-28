@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Request-duration and first-token latency histograms retain their short buckets and
+  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
