@@ -19,6 +19,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `docs/configuration.md` now lists `LOCALGATE_TOOL_TIMEOUT_READ`, `_WRITE` and `_DELEGATE`
   individually, and the `LOCALGATE_CANIOLLAMA_*` settings. A unit test fails when a `Settings`
   field is missing from the page, except `LOCALGATE_BEHIND_TUNNEL`, which localgate sets itself.
+- `examples/langchain_example.py` reads the same environment variables as the OpenAI SDK
+  example and demonstrates normal chat, streaming and embeddings with LangChain.
 
 ### Fixed
 
