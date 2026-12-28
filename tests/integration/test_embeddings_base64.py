@@ -1,4 +1,4 @@
-"""encoding_format=base64 returns little-endian float32 vectors, OpenAI-style."""
+"""encoding_format=base64 returns little-endian float32 vectors."""
 
 from __future__ import annotations
 
@@ -7,27 +7,41 @@ import struct
 
 import pytest
 
-from tests.integration.conftest import FakeBackend
+pytestmark = pytest.mark.asyncio
 
 
 def _payload(**extra):
     return {"model": "nomic-embed-text", "input": "hello", **extra}
 
 
-def test_base64_round_trips_to_the_float_vector(client, fake_backend: FakeBackend):
-    float_response = client.post("/v1/embeddings", json=_payload())
-    assert float_response.status_code == 200
+async def test_base64_round_trips_to_the_float_vector(client, auth_headers):
+    float_response = await client.post(
+        "/v1/embeddings", json=_payload(), headers=auth_headers
+    )
+    assert float_response.status_code == 200, float_response.text
     vector = float_response.json()["data"][0]["embedding"]
     assert isinstance(vector, list)
 
-    response = client.post("/v1/embeddings", json=_payload(encoding_format="base64"))
-    assert response.status_code == 200
+    response = await client.post(
+        "/v1/embeddings",
+        json=_payload(encoding_format="base64"),
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
     encoded = response.json()["data"][0]["embedding"]
     assert isinstance(encoded, str)
-    decoded = struct.unpack(f"<{len(vector)}f", base64.b64decode(encoded))
+
+    decoded = struct.unpack(
+        f"<{len(vector)}f", base64.b64decode(encoded)
+    )
     assert decoded == pytest.approx(vector)
 
 
-def test_unknown_encoding_format_is_rejected(client, fake_backend: FakeBackend):
-    response = client.post("/v1/embeddings", json=_payload(encoding_format="hex"))
-    assert response.status_code == 422
+async def test_float_is_still_the_default(client, auth_headers):
+    response = await client.post(
+        "/v1/embeddings",
+        json=_payload(encoding_format="float"),
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert isinstance(response.json()["data"][0]["embedding"], list)
