@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Include OpenAI-compatible completion metadata on native Ollama chat replies and
+  streaming chunks, with a stable completion ID and creation time per stream.
 - Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
   assistant `tool_calls` entry when the tool message omits `name`.
 - `localgate serve` now always passes `proxy_headers` to uvicorn, so `--no-proxy-headers`
