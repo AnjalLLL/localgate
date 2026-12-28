@@ -15,6 +15,9 @@ CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 REGISTRY = CollectorRegistry()
 
+# Keep the short default buckets, but distinguish slow local model loads and replies.
+_LATENCY_BUCKETS = (*Histogram.DEFAULT_BUCKETS[:-1], 20.0, 30.0, 60.0, 120.0, 300.0)
+
 requests_total = Counter(
     "localgate_requests_total",
     "HTTP requests handled by the gateway.",
@@ -26,6 +29,7 @@ request_duration_seconds = Histogram(
     "localgate_request_duration_seconds",
     "End-to-end latency of gateway requests.",
     ["method", "path"],
+    buckets=_LATENCY_BUCKETS,
     registry=REGISTRY,
 )
 
@@ -33,6 +37,7 @@ time_to_first_token_seconds = Histogram(
     "localgate_time_to_first_token_seconds",
     "Time to the first text in a streamed reply, including the wait for a free slot.",
     ["model"],
+    buckets=_LATENCY_BUCKETS,
     registry=REGISTRY,
 )
 

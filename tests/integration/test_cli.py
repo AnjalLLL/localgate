@@ -329,6 +329,85 @@ def test_users_create_rejects_a_short_password(env):
 # ---------------------------------------------------------------- key limits
 
 
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--name", ""),
+        ("--name", "x" * 101),
+        *[
+            (option, value)
+            for option in ("--rate-limit", "--max-tokens", "--quota", "--max-concurrent")
+            for value in ("0", "-5")
+        ],
+    ],
+)
+def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
+    assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
+    args = ["keys", "create"] if option == "--name" else ["keys", "create", "--name", "x"]
+    result = runner.invoke(app, [*args, option, value])
+    assert result.exit_code == 2, result.output
+    assert option in result.output
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == []
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--rate-limit", "0"),
+        *[
+            (option, "-5")
+            for option in ("--rate-limit", "--max-tokens", "--quota", "--max-concurrent")
+        ],
+    ],
+)
+def test_keys_update_rejects_invalid_limits_without_changing_key(env, option, value):
+    assert runner.invoke(app, ["keys", "create", "--name", "x"]).exit_code == 0
+    before = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    result = runner.invoke(app, ["keys", "update", before[0]["id"], option, value])
+    assert result.exit_code == 2, result.output
+    assert option in result.output
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == before
+
+
+def test_keys_update_zero_still_clears_optional_limits(env):
+    created = runner.invoke(
+        app,
+        [
+            "keys",
+            "create",
+            "--name",
+            "x",
+            "--max-tokens",
+            "20",
+            "--quota",
+            "10",
+            "--max-concurrent",
+            "2",
+        ],
+    )
+    assert created.exit_code == 0, created.output
+    before = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    assert len(before[0]["limits"]) == 3
+    updated = runner.invoke(
+        app,
+        [
+            "keys",
+            "update",
+            before[0]["id"],
+            "--max-tokens",
+            "0",
+            "--quota",
+            "0",
+            "--max-concurrent",
+            "0",
+        ],
+    )
+    assert updated.exit_code == 0, updated.output
+    after = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    assert after[0]["limits"] == []
+    assert after[0]["rate_limit_per_min"] == before[0]["rate_limit_per_min"]
+
+
 def test_keys_create_and_update_set_limits(env):
     created = runner.invoke(
         app,

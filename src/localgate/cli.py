@@ -1951,19 +1951,22 @@ def keys_create(
     rate_limit: int | None = typer.Option(
         None,
         "--rate-limit",
+        min=1,
         help="Requests per minute. Defaults to LOCALGATE_DEFAULT_RATE_LIMIT_PER_MIN.",
     ),
     models: str | None = typer.Option(
         None, "--models", help="Only these models (comma-separated). Default: any."
     ),
-    max_tokens: int | None = typer.Option(None, "--max-tokens", help="Cap on reply length."),
-    quota: int | None = typer.Option(None, "--quota", help="Tokens allowed per quota period."),
+    max_tokens: int | None = typer.Option(None, "--max-tokens", min=1, help="Cap on reply length."),
+    quota: int | None = typer.Option(
+        None, "--quota", min=1, help="Tokens allowed per quota period."
+    ),
     quota_period: str | None = typer.Option(None, "--quota-period", help="'day' or 'month'."),
     expires: str | None = typer.Option(
         None, "--expires", help="When the key stops working: 30d, 12h, 2w or 2026-12-31."
     ),
     max_concurrent: int | None = typer.Option(
-        None, "--max-concurrent", help="Requests this key may have running at once."
+        None, "--max-concurrent", min=1, help="Requests this key may have running at once."
     ),
     store_conversations: bool = typer.Option(
         True,
@@ -1975,6 +1978,8 @@ def keys_create(
     ),
 ) -> None:
     """Create an API key and print it. This is the only time it is ever shown."""
+    if not 1 <= len(name) <= 100:
+        raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     limit = rate_limit or settings.default_rate_limit_per_min
     policy = _limit_columns(
@@ -2081,19 +2086,23 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
 def keys_update(
     key_id: str = typer.Argument(..., help="The key's id (from `keys list`)."),
     rate_limit: int | None = typer.Option(
-        None, "--rate-limit", help="New requests-per-minute limit for this key."
+        None, "--rate-limit", min=1, help="New requests-per-minute limit for this key."
     ),
     models: str | None = typer.Option(
         None, "--models", help="Only these models (comma-separated); 'any' removes the limit."
     ),
-    max_tokens: int | None = typer.Option(None, "--max-tokens", help="Reply cap; 0 removes it."),
-    quota: int | None = typer.Option(None, "--quota", help="Tokens per period; 0 removes it."),
+    max_tokens: int | None = typer.Option(
+        None, "--max-tokens", min=0, help="Reply cap; 0 removes it."
+    ),
+    quota: int | None = typer.Option(
+        None, "--quota", min=0, help="Tokens per period; 0 removes it."
+    ),
     quota_period: str | None = typer.Option(None, "--quota-period", help="'day' or 'month'."),
     expires: str | None = typer.Option(
         None, "--expires", help="30d, 12h, 2w, 2026-12-31, or 'never'."
     ),
     max_concurrent: int | None = typer.Option(
-        None, "--max-concurrent", help="Requests at once; 0 removes the limit."
+        None, "--max-concurrent", min=0, help="Requests at once; 0 removes the limit."
     ),
     store_conversations: bool | None = typer.Option(
         None, "--store-conversations/--no-store-conversations", help="Keep conversations."

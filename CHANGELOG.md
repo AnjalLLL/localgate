@@ -14,9 +14,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- Request-duration and first-token latency histograms retain their short buckets and
+  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
 
 ### Fixed
 
+- `localgate keys create` and `keys update` reject invalid numeric limits and create also
+  checks the key name length, matching the admin API. Zero still clears optional limits
+  on update.
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 
