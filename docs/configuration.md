@@ -111,8 +111,23 @@ just less effective.
 | `LOCALGATE_AGENT_SANDBOX` | `auto` | `auto` picks the strongest available sandbox for `run_command` (`seatbelt` on macOS, `bubblewrap` on Linux, then `docker`/`podman`). Name one to require it, or `off`. |
 | `LOCALGATE_AGENT_SANDBOX_IMAGE` | `python:3.12-slim` | Image for the Docker/Podman sandbox. Use one with your project's toolchain. |
 | `LOCALGATE_TOOL_TIMEOUT_COMMAND` | `120` | Default seconds before a sandboxed command is stopped. |
-| `LOCALGATE_TOOL_TIMEOUT_SEARCH` / `_READ` / `_WRITE` / `_DELEGATE` | `20` / `30` / `60` / `180` | Per-tool timeouts. |
+| `LOCALGATE_TOOL_TIMEOUT_SEARCH` | `20` | Seconds before a web search tool call is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_READ` | `30` | Seconds before a read-only tool call is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_WRITE` | `60` | Seconds before a tool call that creates, edits or deletes a file is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_DELEGATE` | `180` | Seconds a delegated sub-agent may run before it is stopped. |
 | `LOCALGATE_TOOL_LOGGING_ENABLED` | `true` | Store a redacted log of every agent tool call (shown in the dashboard's Agent runs page). |
+
+### caniollama compatibility data
+
+The `localgate code` model picker can annotate models with tool-calling pass rates from a
+caniollama compatibility registry. Lookups are read-only, cached in memory for five minutes,
+and best-effort: a missing or unreachable registry never blocks the picker.
+
+| Setting | Default | Description |
+|---|---|---|
+| `LOCALGATE_CANIOLLAMA_ENABLED` | `true` | Include registry compatibility data in the model picker; `false` skips all lookups. |
+| `LOCALGATE_CANIOLLAMA_REGISTRY_URL` | `http://localhost:8001` | Base URL of the compatibility registry queried for model reports. |
+| `LOCALGATE_CANIOLLAMA_TIMEOUT` | `1.5` | Seconds to wait for a registry response before treating the model as having no data. |
 
 ## Web search
 
