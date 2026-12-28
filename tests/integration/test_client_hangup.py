@@ -18,8 +18,13 @@ from localgate.backends.fake import FakeBackend
 from tests.conftest import TEST_ADMIN_KEY
 
 ROUTES = [
-    ("/v1/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "hi"}]}),
-    ("/v1/completions", {"model": "m", "prompt": "hi"}),
+    (
+        "/v1/chat/completions",
+        {"model": "m", "messages": [{"role": "user", "content": "hi"}]},
+        "chat",
+    ),
+    ("/v1/completions", {"model": "m", "prompt": "hi"}, "chat"),
+    ("/v1/embeddings", {"model": "m", "input": ["one", "two"]}, "embed_many"),
 ]
 
 
@@ -37,11 +42,11 @@ async def server(app):
     await task
 
 
-@pytest.mark.parametrize(("path", "payload"), ROUTES)
-async def test_hanging_up_cancels_the_backend_call(server, monkeypatch, path, payload):
+@pytest.mark.parametrize(("path", "payload", "method"), ROUTES)
+async def test_hanging_up_cancels_the_backend_call(server, app, monkeypatch, path, payload, method):
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def never_finishes(self, request):
+    async def never_finishes(self, *args, **kwargs):
         started.set()
         try:
             await asyncio.sleep(60)
@@ -49,7 +54,7 @@ async def test_hanging_up_cancels_the_backend_call(server, monkeypatch, path, pa
             cancelled.set()
             raise
 
-    monkeypatch.setattr(FakeBackend, "chat", never_finishes)
+    monkeypatch.setattr(FakeBackend, method, never_finishes)
 
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{server}") as http:
         created = await http.post(
@@ -70,7 +75,11 @@ async def test_hanging_up_cancels_the_backend_call(server, monkeypatch, path, pa
     await writer.drain()
 
     await asyncio.wait_for(started.wait(), timeout=10)
-    writer.close()  # the client gives up while the backend is still generating
+    scheduler = app.state.pool.primary.scheduler
+    assert scheduler.active == 1
+    writer.close()  # the client gives up while the backend is still working
+    await writer.wait_closed()
     del reader
 
     await asyncio.wait_for(cancelled.wait(), timeout=10)
+    assert scheduler.active == 0

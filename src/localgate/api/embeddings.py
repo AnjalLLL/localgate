@@ -8,6 +8,7 @@ embed text through the same base URL and the same key as everything else.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import enforce_rate_limit, get_session
@@ -15,6 +16,7 @@ from localgate.core import metrics
 from localgate.core.backend_pool import PooledBackend, call_with_failover
 from localgate.core.errors import InvalidRequestError
 from localgate.core.key_policy import enforce_key_access
+from localgate.core.streaming import ClientGone, until_disconnected
 from localgate.core.token_counter import count_tokens
 from localgate.core.types import EmbeddingItem, EmbeddingsRequest, EmbeddingsResponse, Usage
 from localgate.db.models import APIKey
@@ -29,7 +31,7 @@ async def create_embeddings(
     request: Request,
     api_key: APIKey = Depends(enforce_rate_limit),
     session: AsyncSession = Depends(get_session),
-) -> EmbeddingsResponse:
+) -> EmbeddingsResponse | Response:
     settings = request.app.state.settings
     model = settings.resolve_model(body.model) if body.model else settings.embedding_model
     await enforce_key_access(
@@ -44,7 +46,15 @@ async def create_embeddings(
             return await target.backend.embed_many(inputs, model, dimensions=body.dimensions)
         return await target.backend.embed_many(inputs, model)
 
-    vectors = await call_with_failover(targets, api_key.id, api_key.max_concurrent, embed_all)
+    try:
+        vectors = await call_with_failover(
+            targets,
+            api_key.id,
+            api_key.max_concurrent,
+            lambda target: until_disconnected(request, embed_all(target)),
+        )
+    except ClientGone:
+        return Response(status_code=499)
 
     # Embeddings consume backend capacity like any other call, so they are billed
     # against the key. Leaving them out would let a client embed without limit and

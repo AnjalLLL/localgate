@@ -31,6 +31,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   on update.
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
+- Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
 
 ## [1.4.0] — 2026-12-28
 
