@@ -12,10 +12,11 @@ localgate keys create --name my-app
 | --- | --- | --- |
 | `curl_examples.sh` | Calls every localgate endpoint from the shell using `curl`. | `export LOCALGATE_API_KEY=lg_... && export LOCALGATE_ADMIN_KEY=... && ./examples/curl_examples.sh` |
 | `openai_sdk_example.py` | Uses localgate with the official OpenAI Python SDK. | `pip install openai && export LOCALGATE_API_KEY=lg_... && python examples/openai_sdk_example.py` |
-| `langchain_example.py` | Connects LangChain's `ChatOpenAI` to localgate's OpenAI-compatible endpoint. | `pip install langchain-openai && python examples/langchain_example.py` |
+| `openai_sdk_example.mjs` | Uses localgate with the official OpenAI Node.js SDK. | `npm install openai && export LOCALGATE_API_KEY=lg_... && node examples/openai_sdk_example.mjs` |
+| `langchain_example.py` | Uses localgate with LangChain's OpenAI-compatible chat and embedding APIs. | `pip install langchain-openai && export LOCALGATE_API_KEY=lg_... && python examples/langchain_example.py` |
 | `docker-compose.postgres.yml` | Runs localgate with PostgreSQL pointing at Ollama on the host. | `docker compose -f examples/docker-compose.postgres.yml up` |
 
-For `langchain_example.py`, replace `lg_your_key_here` in the file with a real API key from `localgate keys create`.
+The Python, Node.js, and LangChain examples all read `LOCALGATE_URL` (default `http://localhost:8000/v1`), `LOCALGATE_API_KEY`, and `LOCALGATE_MODEL` (default `llama3`). `langchain_example.py` also reads `LOCALGATE_EMBEDDING_MODEL` (default `nomic-embed-text`).
 
 When using `docker-compose.postgres.yml`, create the key inside the running container:
 
