@@ -33,12 +33,17 @@ envelope, so the OpenAI SDK can parse it:
 
 | Status | `type` | Means |
 |---|---|---|
-| 401 | `authentication_error` | Missing, invalid, or revoked key |
 | 400 | `invalid_request_error` | A malformed request the gateway could still parse |
-| 422 | `invalid_request_error` | The body failed schema validation |
-| 429 | `rate_limit_error` | The calling key exceeded its per-minute limit |
+| 401 | `authentication_error` | Missing, invalid, or revoked key |
+| 403 | `permission_error` | The key may not use that model (`model_not_allowed`) or network (`network_not_allowed`) |
+| 404 | `not_found_error` | The requested resource (model, conversation session, or API key) does not exist |
+| 422 | `invalid_request_error` | The body failed schema validation (`validation_failed`) |
+| 429 | `rate_limit_error` | The calling key exceeded its per-minute limit (`rate_limit_exceeded`) or token quota (`quota_exceeded`). Sends `Retry-After` |
+| 501 | `not_implemented_error` | The feature is not installed on the server (for example, voice routes without `localgate[voice]`) |
 | 502 | `backend_error` | The inference backend was unreachable or failed |
-| 503 | — | `/health` only: a hard dependency is down |
+| 503 | `service_unavailable` | The inference queue is full (`queue_full`), waited past its timeout (`queue_timeout`), or the key hit its concurrency cap (`key_busy`). Sends `Retry-After`. `/health` also returns 503 when a hard dependency is down |
+
+`Retry-After` is always a whole number of seconds, at least `1`.
 
 ---
 
@@ -222,13 +227,31 @@ curl -X POST http://localhost:8000/admin/keys \
 `key_prefix` is kept in plaintext so a key can be identified in a listing — without it
 there is no way to tell which row corresponds to the key in your hand.
 
+In addition to `name` (required) and `rate_limit_per_min` (defaults to the server's
+configured default), `POST /admin/keys` accepts these optional limits (see
+[Sharing your GPU](sharing.md) for how they behave):
+
+| Field | Type | Default |
+|---|---|---|
+| `allowed_models` | `list[str] \| null` | `null` (any model; empty list treated as `null`) |
+| `max_tokens` | `int \| null` (`>= 1`) | `null` (no cap) |
+| `token_quota` | `int \| null` (`>= 1`) | `null` (no quota) |
+| `quota_period` | `"day" \| "month" \| null` | `"month"` |
+| `expires_at` | `datetime \| null` (must be in the future on create) | `null` (does not expire) |
+| `max_concurrent` | `int \| null` (`>= 1`) | `null` (no per-key cap) |
+| `store_conversations` | `bool \| null` | `true` |
+| `network_access` | `"local" \| "internet" \| "both" \| null` | `"both"` |
+
 ## `GET /admin/keys` · `GET /admin/keys/{id}`
 
 Lists keys. Never includes secret material.
 
 ## `PATCH /admin/keys/{id}`
 
-Changes a key's rate limit without reissuing it.
+Changes a key's `rate_limit_per_min` and any of the optional limit fields listed under
+`POST /admin/keys` without reissuing it. Only the fields sent are updated. Setting an
+optional field to `null` clears the limit (or resets `quota_period`, `store_conversations`,
+and `network_access` to their defaults); `rate_limit_per_min` cannot be `null`.
 
 ```bash
 curl -X PATCH http://localhost:8000/admin/keys/04e42b62-... \
