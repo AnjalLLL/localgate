@@ -29,6 +29,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   example and demonstrates normal chat, streaming and embeddings with LangChain.
 - Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
   streaming and memory through `X-Session-ID`.
+- `GET`, `PATCH`, and `DELETE /admin/keys/{id}`, and `POST /admin/keys/{id}/reveal`, now
+  return HTTP `404` (`not_found_error`, code `key_not_found`) instead of `400` when the
+  key id does not exist.
 
 ### Fixed
 
