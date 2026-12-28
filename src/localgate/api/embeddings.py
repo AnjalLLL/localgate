@@ -1,21 +1,28 @@
+"""OpenAI-compatible ``POST /v1/embeddings``.
+
+Resolves a single backend through the pool, embeds every input with
+that backend's embedding model, and records the call against the
+caller's usage. OpenAI sends ``input`` as either one string or a list
+of strings; ``body.inputs()`` normalises both.
+"""
+
 from __future__ import annotations
 
 import base64
 import struct
 
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from localgate.api.deps import require_api_key
-from localgate.core.errors import InvalidRequestError, ModelNotFoundError
-from localgate.core.key_policy import enforce_model_allowed
+from localgate.api.deps import enforce_rate_limit, get_session
+from localgate.core import metrics
+from localgate.core.backend_pool import PooledBackend, call_with_failover
+from localgate.core.errors import InvalidRequestError
+from localgate.core.key_policy import enforce_key_access
 from localgate.core.token_counter import count_tokens
-from localgate.core.types import (
-    EmbeddingData,
-    EmbeddingsRequest,
-    EmbeddingsResponse,
-    Usage,
-)
+from localgate.core.types import EmbeddingItem, EmbeddingsRequest, EmbeddingsResponse, Usage
 from localgate.db.models import APIKey
+from localgate.db.repositories.usage import UsageRepository
 
 router = APIRouter(tags=["embeddings"])
 
@@ -32,38 +39,63 @@ def _encode(vector: list[float], encoding_format: str) -> list[float] | str:
     return vector
 
 
-@router.post("/embeddings", response_model=EmbeddingsResponse)
+@router.post("/v1/embeddings", response_model=EmbeddingsResponse)
 async def create_embeddings(
     body: EmbeddingsRequest,
     request: Request,
-    api_key: APIKey = Depends(require_api_key),
+    api_key: APIKey = Depends(enforce_rate_limit),
+    session: AsyncSession = Depends(get_session),
 ) -> EmbeddingsResponse:
     settings = request.app.state.settings
     pool = request.app.state.pool
 
-    enforce_model_allowed(api_key, body.model)
+    # Only the configured embedding model is served, whatever name the
+    # client asks for; the response reports the resolved model.
+    model = settings.embedding_model
 
-    texts = body.input if isinstance(body.input, list) else [body.input]
-    if not texts:
+    await enforce_key_access(
+        api_key, body.model, model, session, check_model=body.model != model
+    )
+
+    inputs = body.inputs()
+    if not inputs:
         raise InvalidRequestError("input must not be empty", param="input")
 
-    if body.model not in (settings.embedding_model, settings.chat_model):
-        raise ModelNotFoundError(body.model)
+    targets = await pool.route(model)
 
-    backend = await pool.acquire(model=settings.embedding_model)
-    vectors = await backend.embed(texts, dimensions=body.dimensions)
+    async def embed_all(backend: PooledBackend) -> list[list[float]]:
+        return await backend.embed(inputs, dimensions=body.dimensions)
+
+    vectors = await call_with_failover(
+        targets, embed_all, pool=pool, request_id=request.state.request_id
+    )
+
+    # Billing counts input tokens only; an embedding call has no
+    # completion side, so the usage row leaves those columns at zero.
+    prompt_tokens = sum(count_tokens(text) for text in inputs)
+    await UsageRepository(session).record(
+        api_key_id=api_key.id,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=0,
+        endpoint="embeddings",
+    )
+    await session.commit()
+    metrics.tokens_total.labels(model=model, kind="prompt").inc(prompt_tokens)
+
+    # OpenAI honours ``dimensions`` by shortening the vector; only some
+    # backends do that themselves, so trim here too when needed.
     if body.dimensions is not None:
         vectors = [vector[: body.dimensions] for vector in vectors]
 
-    prompt_tokens = sum(count_tokens(text) for text in texts)
     return EmbeddingsResponse(
+        model=model,
         data=[
-            EmbeddingData(
+            EmbeddingItem(
                 index=index,
                 embedding=_encode(vector, body.encoding_format),
             )
             for index, vector in enumerate(vectors)
         ],
-        model=body.model,
         usage=Usage(prompt_tokens=prompt_tokens, total_tokens=prompt_tokens),
     )
