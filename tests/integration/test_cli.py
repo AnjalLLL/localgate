@@ -214,9 +214,7 @@ def test_health_checks_every_entry_in_localgate_backends(env, monkeypatch):
     assert result.exit_code == 1
     lines = [line for line in result.stdout.splitlines() if "backend" in line]
     assert len(lines) == 2
-    assert "gpu-ok" in lines[0]
-    assert "http://gpu-ok.local:11434" in lines[0]
-    assert "model" in lines[0]
+    assert lines[0] == "✓ backend  gpu-ok (fake at http://gpu-ok.local:11434) (1 model)"
     assert "gpu-down" in lines[1]
     assert "http://127.0.0.1:1" in lines[1]
     assert "unreachable" in lines[1]
@@ -235,8 +233,8 @@ def test_health_succeeds_when_all_localgate_backends_are_reachable(env, monkeypa
     assert result.exit_code == 0, result.output
     lines = [line for line in result.stdout.splitlines() if "backend" in line]
     assert len(lines) == 2
-    assert "gpu-a" in lines[0] and "http://gpu-a.local:11434" in lines[0] and "model" in lines[0]
-    assert "gpu-b" in lines[1] and "http://gpu-b.local:11434" in lines[1] and "model" in lines[1]
+    assert lines[0] == "✓ backend  gpu-a (fake at http://gpu-a.local:11434) (1 model)"
+    assert lines[1] == "✓ backend  gpu-b (fake at http://gpu-b.local:11434) (1 model)"
 
 
 def test_a_bad_config_is_a_readable_message_not_a_traceback(env, monkeypatch):
