@@ -15,6 +15,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
 
+### Fixed
+
+- Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+
 ## [1.4.0] — 2026-12-28
 
 ### Added
