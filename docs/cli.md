@@ -214,7 +214,8 @@ localgate keys revoke <id>
 
 ### `localgate keys usage`
 
-Prints a key's request count, tokens and average latency as JSON.
+Prints a key's request count, tokens and average latency as JSON. An unknown key ID
+prints an error and exits with code 1; an existing unused key still reports zeros.
 
 ```bash
 localgate keys usage <id>
