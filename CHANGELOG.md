@@ -15,6 +15,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
 
+### Fixed
+
+- A client that hangs up while waiting for `/v1/embeddings` now stops the backend
+  and frees its slot, answering `499` like the non-streamed chat and completion
+  routes already did. It used to let the embedding finish first.
+
+
 ## [1.4.0] — 2026-12-28
 
 ### Added
