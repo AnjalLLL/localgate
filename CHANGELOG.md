@@ -21,6 +21,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   field is missing from the page, except `LOCALGATE_BEHIND_TUNNEL`, which localgate sets itself.
 - `examples/langchain_example.py` reads the same environment variables as the OpenAI SDK
   example and demonstrates normal chat, streaming and embeddings with LangChain.
+- Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
+  streaming and memory through `X-Session-ID`.
 
 ### Fixed
 
