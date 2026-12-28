@@ -54,7 +54,7 @@ from localgate.core.streaming import (
 )
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage
-from localgate.db.models import APIKey
+from localgate.db.models import APIKey, ConversationMessage
 from localgate.db.repositories.conversations import ConversationRepository, SummaryRepository
 from localgate.db.repositories.embeddings import EmbeddingRepository
 from localgate.db.repositories.usage import UsageRepository
@@ -570,13 +570,12 @@ async def _record_turn(
         if store_conversations:
             convo_repo = ConversationRepository(session)
             await convo_repo.add_message(session_id, api_key_id, "user", user_text)
-            await convo_repo.add_message(session_id, api_key_id, "assistant", assistant_text)
-
-        if store_conversations and settings.memory_enabled and assistant_text:
-            await _store_memory(
-                session, backend, settings, session_id, api_key_id, user_text, assistant_text
+            reply = await convo_repo.add_message(
+                session_id, api_key_id, "assistant", assistant_text
             )
-            await maybe_summarize(session, backend, settings, session_id, api_key_id)
+            if settings.memory_enabled and assistant_text:
+                await _store_memory(session, backend, settings, reply, user_text)
+                await maybe_summarize(session, backend, settings, session_id, api_key_id)
 
         await UsageRepository(session).record(
             api_key_id=api_key_id,
@@ -595,10 +594,8 @@ async def _store_memory(
     session: AsyncSession,
     backend: InferenceBackend,
     settings: Settings,
-    session_id: str,
-    api_key_id: str,
+    reply: ConversationMessage,
     user_text: str,
-    assistant_text: str,
 ) -> None:
     """Chunk and embed the exchange so a later turn can recall it.
 
@@ -606,17 +603,19 @@ async def _store_memory(
     the caller can see. Losing one turn from memory is worth a log line, not a
     failed request.
     """
-    exchange = f"User: {user_text}\nAssistant: {assistant_text}"
+    exchange = f"User: {user_text}\nAssistant: {reply.content}"
     repo = EmbeddingRepository(session)
     chunks = chunk_text(exchange, settings.chunk_size, settings.chunk_overlap)
     try:
         vectors = await embed_texts(backend, chunks, settings.embedding_model)
         for chunk, vector in zip(chunks, vectors, strict=True):
-            await repo.add_chunk(session_id, api_key_id, chunk, vector)
+            await repo.add_chunk(reply.session_id, reply.api_key_id, chunk, vector, commit=False)
+        # All chunks or none: the conversation may have been deleted meanwhile.
+        await ConversationRepository(session).commit_if_stored(reply.id)
     except httpx.HTTPError as exc:
         logger.warning(
             "memory_write_failed",
-            session_id=session_id,
+            session_id=reply.session_id,
             embedding_model=settings.embedding_model,
             error=describe_backend_failure(exc, settings.backend_url, settings.backend_type),
         )

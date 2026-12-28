@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `DELETE /v1/conversations/{session_id}` deletes one of the calling key's conversations: its
+  messages, summaries and memory chunks. Usage records stay.
+
 ### Changed
 
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with

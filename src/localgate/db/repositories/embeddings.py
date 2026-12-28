@@ -57,6 +57,7 @@ class EmbeddingRepository:
         content: str,
         embedding: list[float],
         kind: str = "turn",
+        commit: bool = True,
     ) -> None:
         self.session.add(
             MemoryChunk(
@@ -67,7 +68,8 @@ class EmbeddingRepository:
                 kind=kind,
             )
         )
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
 
     async def search(
         self,
