@@ -224,3 +224,107 @@ async def test_generic_backend_strips_native_only_keys():
         {"model": "m", "messages": [], "options": {"num_ctx": 1}, "format": {}, "keep_alive": "5m"}
     )
     assert "options" not in captured and "format" not in captured and "keep_alive" not in captured
+
+
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        ({"reasoning_effort": "none"}, False),
+        ({"reasoning_effort": "low"}, "low"),
+        ({"reasoning_effort": "medium"}, "medium"),
+        ({"reasoning_effort": "high"}, "high"),
+        ({"think": False, "reasoning_effort": "high"}, False),
+        ({"think": True, "reasoning_effort": "none"}, True),
+        ({"think": "low"}, "low"),
+    ],
+)
+def test_native_think_option_preserves_explicit_client_selection(sent, expected):
+    body = to_native_request({"model": "m", "options": {"num_ctx": 8192}, **sent}, stream=False)
+    assert body["think"] == expected
+    assert body["options"] == {"num_ctx": 8192}
+
+
+def test_native_think_option_omitted_when_not_requested():
+    body = to_native_request({"model": "m", "options": {"num_ctx": 8192}}, stream=False)
+    assert "think" not in body
+
+
+def test_native_response_preserves_provider_metadata_separately_from_content():
+    response = from_native_response(
+        {"message": {"content": "answer", "thinking": "synthetic metadata"}, "done": True}
+    )
+    message = response["choices"][0]["message"]
+    assert message["content"] == "answer"
+    assert message["reasoning"] == "synthetic metadata"
+    plain = from_native_response({"message": {"content": "answer"}, "done": True})
+    assert "reasoning" not in plain["choices"][0]["message"]
+
+
+async def test_native_stream_preserves_provider_metadata_chunks():
+    frames = [
+        {"message": {"content": "", "thinking": "synthetic "}, "done": False},
+        {"message": {"content": "answer", "thinking": "metadata"}, "done": False},
+        {"message": {"content": ""}, "done": True, "prompt_eval_count": 3, "eval_count": 4},
+    ]
+
+    def handler(request):
+        return httpx.Response(200, text="\n".join(json.dumps(frame) for frame in frames))
+
+    backend = OllamaBackend("http://ollama")
+    backend._client = httpx.AsyncClient(
+        base_url="http://ollama", transport=httpx.MockTransport(handler)
+    )
+    try:
+        chunks = [
+            chunk
+            async for chunk in backend.chat_stream(
+                {"model": "m", "messages": [], "options": {"num_ctx": 8192}}
+            )
+        ]
+    finally:
+        await backend._client.aclose()
+    deltas = [chunk["choices"][0]["delta"] for chunk in chunks]
+    assert "".join(delta.get("reasoning", "") for delta in deltas) == "synthetic metadata"
+    assert "".join(delta.get("content", "") for delta in deltas) == "answer"
+    assert "reasoning" not in deltas[-1]
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+    assert chunks[-1]["usage"]["total_tokens"] == 7
+
+
+async def test_explicit_native_think_false_selects_native_route():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"message": {"content": "answer"}, "done": True})
+
+    backend = OllamaBackend("http://ollama")
+    backend._client = httpx.AsyncClient(
+        base_url="http://ollama", transport=httpx.MockTransport(handler)
+    )
+    try:
+        await backend.chat({"model": "m", "messages": [], "think": False})
+    finally:
+        await backend._client.aclose()
+    assert seen[0][0] == "/api/chat"
+    assert seen[0][1]["think"] is False
+
+
+async def test_reasoning_effort_only_keeps_openai_compatible_route():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "answer"}}]})
+
+    backend = OllamaBackend("http://ollama")
+    backend._client = httpx.AsyncClient(
+        base_url="http://ollama", transport=httpx.MockTransport(handler)
+    )
+    try:
+        await backend.chat({"model": "m", "messages": [], "reasoning_effort": "low"})
+    finally:
+        await backend._client.aclose()
+    assert seen[0][0] == "/v1/chat/completions"
+    assert seen[0][1]["reasoning_effort"] == "low"
+    assert "think" not in seen[0][1]

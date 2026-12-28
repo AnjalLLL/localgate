@@ -6,7 +6,7 @@ thing that surface cannot do is set per-request model options — above all
 ``num_ctx``. Without it Ollama runs every model at its small server default and
 silently drops the *oldest* tokens of a long prompt: the system prompt, the tool
 rules and the user's original request. So a request carrying ``options`` or
-``format`` (Ollama-native extensions) goes to native ``/api/chat`` instead and is
+``format`` or ``think`` (Ollama-native extensions) goes to native ``/api/chat`` instead and is
 translated to and from the OpenAI shape here, invisibly to callers. Embeddings
 are the one exception: Ollama's ``/v1/embeddings`` shim has been less reliable
 across releases than its native ``/api/embeddings``, so this backend uses the
@@ -134,9 +134,12 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
     }
     if request.get("tools"):
         body["tools"] = request["tools"]
-    for key in ("format", "keep_alive"):
+    for key in ("format", "keep_alive", "think"):
         if request.get(key) is not None:
             body[key] = request[key]
+    if "think" not in body and request.get("reasoning_effort") is not None:
+        effort = request["reasoning_effort"]
+        body["think"] = False if effort == "none" else effort
     if "format" not in body:
         native_format = _native_format(request.get("response_format"))
         if native_format is not None:
@@ -179,6 +182,8 @@ def from_native_response(body: dict[str, Any]) -> dict[str, Any]:
     """An ``/api/chat`` response as an OpenAI chat completion."""
     native = body.get("message") or {}
     message: dict[str, Any] = {"role": "assistant", "content": native.get("content") or ""}
+    if native.get("thinking"):
+        message["reasoning"] = native["thinking"]
     tool_calls = _openai_tool_calls(native.get("tool_calls") or [])
     if tool_calls:
         for call in tool_calls:
@@ -207,7 +212,11 @@ class OllamaBackend(OpenAICompatBackend):
 
     @staticmethod
     def _wants_native(request: dict[str, Any]) -> bool:
-        return bool(request.get("options")) or request.get("format") is not None
+        return (
+            bool(request.get("options"))
+            or request.get("format") is not None
+            or request.get("think") is not None
+        )
 
     async def chat(self, request: dict[str, Any]) -> dict[str, Any]:
         if not self._wants_native(request):
@@ -240,6 +249,8 @@ class OllamaBackend(OpenAICompatBackend):
                 delta: dict[str, Any] = {}
                 if native.get("content"):
                     delta["content"] = native["content"]
+                if native.get("thinking"):
+                    delta["reasoning"] = native["thinking"]
                 if native.get("tool_calls"):
                     calls = _openai_tool_calls(native["tool_calls"], tool_index)
                     tool_index += len(calls)

@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Preserve Ollama native thinking controls and the provider-supplied `reasoning` field in
+  normal and streaming chat responses, separately from answer content.
+
 - Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
   assistant `tool_calls` entry when the tool message omits `name`.
 
