@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Cover terminal audio playback, recording and unavailable-device errors with hardware-free tests.
+
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
