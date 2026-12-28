@@ -26,6 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Replay cached streamed token counts when the client asks for stream usage.
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.

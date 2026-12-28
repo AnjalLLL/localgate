@@ -158,7 +158,11 @@ async def chat_completions(
                 cached=True,
                 store_conversations=store,
             )
-            return _replay_cached(hit, model) if body.stream else hit
+            return (
+                _replay_cached(hit, model, include_usage=wants_stream_usage(payload))
+                if body.stream
+                else hit
+            )
 
         metrics.cache_events_total.labels(outcome="miss").inc()
 
@@ -666,7 +670,9 @@ def _synthesize_response(
     }
 
 
-def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
+def _replay_cached(
+    response: dict[str, Any], model: str, *, include_usage: bool = False
+) -> StreamingResponse:
     """Replay a cached completion as SSE frames.
 
     A cache hit on a request that asked for ``stream: true`` still has to *look*
@@ -704,6 +710,9 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
                 ],
             }
         )
+        usage = response.get("usage")
+        if include_usage and isinstance(usage, dict):
+            yield sse_event({"choices": [], "usage": usage})
         yield DONE
 
     return StreamingResponse(replay(), media_type="text/event-stream", headers=SSE_HEADERS)

@@ -66,6 +66,23 @@ async def test_a_repeat_from_the_cache_is_billed_with_the_same_counts(
     assert await _billed(app) == [(1234, 56, False), (1234, 56, True)]
 
 
+@pytest.mark.parametrize("include_usage", [True, False])
+async def test_a_cached_stream_replays_usage_only_when_requested(
+    app, client, auth_headers, backend_streams, include_usage
+):
+    app.state.settings.memory_enabled = False
+    app.state.settings.cache_enabled = True
+    backend_streams([*WORDS, USAGE_CHUNK])
+    options = {"stream_options": {"include_usage": include_usage}}
+
+    first = await _stream(client, auth_headers, **options)
+    cached = await _stream(client, auth_headers, **options)
+
+    assert (first[-1] == USAGE_CHUNK) is include_usage
+    assert (cached[-1] == USAGE_CHUNK) is include_usage
+    assert app.state.cache.stats()["hits"] == 1
+
+
 async def test_a_client_that_asked_for_usage_gets_the_chunk(
     app, client, auth_headers, backend_streams
 ):
