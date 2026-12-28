@@ -385,49 +385,74 @@ def _print_share_box(
 
 @app.command()
 def health() -> None:
-    """Check that the backend and the database are actually reachable."""
+    """Check that the backend(s) and the database are actually reachable."""
     settings = _settings()
     exit_code = 0
 
-    backend = get_backend(
-        settings.backend_type,
-        settings.backend_url,
-        timeout=settings.backend_timeout,
-        api_key=settings.backend_api_key,
-    )
+    if settings.backends:
+        targets = [
+            (
+                f"{spec.name} ({spec.type} at {spec.url})"
+                if spec.url
+                else f"{spec.name} ({spec.type})",
+                get_backend(
+                    spec.type,
+                    spec.url,
+                    timeout=settings.backend_timeout,
+                    api_key=spec.api_key,
+                ),
+            )
+            for spec in settings.backends
+        ]
+    else:
+        targets = [
+            (
+                settings.backend_label,
+                get_backend(
+                    settings.backend_type,
+                    settings.backend_url,
+                    timeout=settings.backend_timeout,
+                    api_key=settings.backend_api_key,
+                ),
+            )
+        ]
 
-    async def check() -> tuple[bool, list[str], str | None, str | None]:
+    async def check_one(backend: Any) -> tuple[bool, list[str]]:
         try:
-            ok = await backend.health()
+            ok = bool(await backend.health())
             models = await backend.list_models() if ok else []
         except Exception:  # noqa: BLE001 — a health check that raises has answered "no"
-            ok, models = False, []
+            return False, []
+        return ok, models
 
+    async def check() -> tuple[list[tuple[bool, list[str]]], str | None, str | None]:
         engine = make_engine(resolve_database_url(settings))
         try:
-            revision = await current_revision(engine)
-            db_error = None
-        except Exception as exc:  # noqa: BLE001
-            revision, db_error = None, f"{type(exc).__name__}: {exc}"
+            results = list(await asyncio.gather(*(check_one(b) for _, b in targets)))
+            try:
+                revision = await current_revision(engine)
+                db_error = None
+            except Exception as exc:  # noqa: BLE001
+                revision, db_error = None, f"{type(exc).__name__}: {exc}"
         finally:
             await engine.dispose()
-            await backend.aclose()
-        return ok, models, db_error, revision
+            await asyncio.gather(*(b.aclose() for _, b in targets), return_exceptions=True)
+        return results, db_error, revision
 
-    backend_ok, models, db_error, revision = _run(check())
+    backend_results, db_error, revision = _run(check())
 
-    if backend_ok:
-        typer.secho(
-            f"✓ backend  {settings.backend_label} "
-            f"({len(models)} model{'s' if len(models) != 1 else ''})",
-            fg=typer.colors.GREEN,
-        )
-    else:
-        typer.secho(
-            f"✗ backend  {settings.backend_label} is unreachable",
-            fg=typer.colors.RED,
-        )
-        exit_code = 1
+    for (label, _), (backend_ok, models) in zip(targets, backend_results, strict=True):
+        if backend_ok:
+            typer.secho(
+                f"✓ backend  {label} ({len(models)} model{'s' if len(models) != 1 else ''})",
+                fg=typer.colors.GREEN,
+            )
+        else:
+            typer.secho(
+                f"✗ backend  {label} is unreachable",
+                fg=typer.colors.RED,
+            )
+            exit_code = 1
 
     dialect = resolve_database_url(settings).split("://", 1)[0]
     if db_error is not None:

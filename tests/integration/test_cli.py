@@ -200,6 +200,45 @@ def test_health_exits_nonzero_when_the_backend_is_unreachable(env, monkeypatch):
     assert "unreachable" in result.stdout
 
 
+def test_health_checks_every_entry_in_localgate_backends(env, monkeypatch):
+    backends = [
+        {"name": "gpu-ok", "type": "fake", "url": "http://gpu-ok.local:11434"},
+        {"name": "gpu-down", "type": "ollama", "url": "http://127.0.0.1:1"},
+    ]
+    monkeypatch.setenv("LOCALGATE_BACKENDS", json.dumps(backends))
+    # Point the single-backend setting elsewhere to confirm LOCALGATE_BACKENDS wins.
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://ignored-single.local:11434")
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health"])
+    assert result.exit_code == 1
+    lines = [line for line in result.stdout.splitlines() if "backend" in line]
+    assert len(lines) == 2
+    assert "gpu-ok" in lines[0]
+    assert "http://gpu-ok.local:11434" in lines[0]
+    assert "model" in lines[0]
+    assert "gpu-down" in lines[1]
+    assert "http://127.0.0.1:1" in lines[1]
+    assert "unreachable" in lines[1]
+    assert "ignored-single.local" not in result.stdout
+
+
+def test_health_succeeds_when_all_localgate_backends_are_reachable(env, monkeypatch):
+    backends = [
+        {"name": "gpu-a", "type": "fake", "url": "http://gpu-a.local:11434"},
+        {"name": "gpu-b", "type": "fake", "url": "http://gpu-b.local:11434"},
+    ]
+    monkeypatch.setenv("LOCALGATE_BACKENDS", json.dumps(backends))
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health"])
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.stdout.splitlines() if "backend" in line]
+    assert len(lines) == 2
+    assert "gpu-a" in lines[0] and "http://gpu-a.local:11434" in lines[0] and "model" in lines[0]
+    assert "gpu-b" in lines[1] and "http://gpu-b.local:11434" in lines[1] and "model" in lines[1]
+
+
 def test_a_bad_config_is_a_readable_message_not_a_traceback(env, monkeypatch):
     monkeypatch.setenv("LOCALGATE_ENVIRONMENT", "production")
     monkeypatch.setenv("LOCALGATE_ADMIN_KEY", "change-me-in-production")
