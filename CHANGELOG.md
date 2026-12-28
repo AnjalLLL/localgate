@@ -15,6 +15,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
 
+### Fixed
+
+- `localgate keys create` and `keys update` reject invalid numeric limits and create also
+  checks the key name length, matching the admin API. Zero still clears optional limits
+  on update.
+
 ## [1.4.0] — 2026-12-28
 
 ### Added
