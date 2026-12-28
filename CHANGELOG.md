@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `/v1/completions` accepts token ids as `prompt`: a list of ids is one prompt and a list of id lists is several. They are read as `cl100k_base`, like the ids of `/v1/embeddings`, and an id that doesn't exist gives a 400.
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
   as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
   several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
