@@ -11,6 +11,7 @@ from datetime import datetime
 from unittest import mock
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 from uvicorn.importer import import_from_string
 
@@ -350,7 +351,7 @@ def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
     args = ["keys", "create"] if option == "--name" else ["keys", "create", "--name", "x"]
     result = runner.invoke(app, [*args, option, value], env={"COLUMNS": "200"})
     assert result.exit_code == 2, result.output
-    assert option in result.output + result.stderr
+    assert option in unstyle(result.output + result.stderr)
     assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == []
 
 
@@ -371,7 +372,7 @@ def test_keys_update_rejects_invalid_limits_without_changing_key(env, option, va
         app, ["keys", "update", before[0]["id"], option, value], env={"COLUMNS": "200"}
     )
     assert result.exit_code == 2, result.output
-    assert option in result.output + result.stderr
+    assert option in unstyle(result.output + result.stderr)
     assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == before
 
 
