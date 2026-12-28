@@ -45,7 +45,7 @@ A request for `model: "fast"` is forwarded as `phi4-mini`. Aliases also appear i
 
 | Setting | Default | Description |
 |---|---|---|
-| `LOCALGATE_DATABASE_URL` | `sqlite+aiosqlite:///./localgate.db` | Any SQLAlchemy **async** URL. |
+| `LOCALGATE_DATABASE_URL` | `localgate.db` in the data directory | Any SQLAlchemy **async** URL. |
 
 The driver must be an async one — `postgresql+asyncpg://`, not `postgresql://`. See
 [Database Setup](database-setup.md), which also covers the Neon-specific gotchas.

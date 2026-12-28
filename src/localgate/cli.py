@@ -30,7 +30,13 @@ from sqlalchemy.exc import OperationalError
 from localgate import __version__, gateway_client, paths
 from localgate.app import resolve_database_url
 from localgate.backends import available_backends, get_backend
-from localgate.config import INSECURE_ADMIN_KEY, Settings, env_file_chain, load_settings
+from localgate.config import (
+    INSECURE_ADMIN_KEY,
+    Settings,
+    configured_database_url,
+    env_file_chain,
+    load_settings,
+)
 from localgate.core.db_config_store import (
     _default_config_path,
     redact_database_url,
@@ -994,12 +1000,10 @@ def doctor() -> None:
     if stored_url:
         db_url = stored_url
         db_source = "db config file (highest precedence)"
-    elif os.environ.get("LOCALGATE_DATABASE_URL"):
-        db_url = settings.database_url
-        db_source = "LOCALGATE_DATABASE_URL env var"
     else:
         db_url = settings.database_url
-        db_source = "default (data_dir)"
+        configured = configured_database_url()
+        db_source = configured[1] if configured else "default (data_dir)"
     typer.echo(f"  database URL  {redact_database_url(db_url)}")
     typer.echo(f"  source        {db_source}")
     typer.echo(f"  backend       {settings.backend_label}")

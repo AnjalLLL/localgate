@@ -814,3 +814,17 @@ def test_keys_can_be_limited_to_a_network(env):
     assert "local only" in created.stdout
     bad = runner.invoke(app, ["keys", "create", "--name", "x", "--network", "moon"])
     assert bad.exit_code != 0
+
+
+def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeypatch):
+    env_var = runner.invoke(app, ["doctor"])
+    assert "LOCALGATE_DATABASE_URL env var" in env_var.stdout
+
+    monkeypatch.delenv("LOCALGATE_DATABASE_URL")
+    default = runner.invoke(app, ["doctor"])
+    assert "default (data_dir)" in default.stdout
+
+    (tmp_path / ".env").write_text("LOCALGATE_DATABASE_URL=sqlite+aiosqlite:///./other.db\n")
+    from_file = runner.invoke(app, ["doctor"])
+    assert "sqlite+aiosqlite:///./other.db" in from_file.stdout
+    assert f"LOCALGATE_DATABASE_URL in {tmp_path / '.env'}" in from_file.stdout
