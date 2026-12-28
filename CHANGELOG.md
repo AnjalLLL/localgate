@@ -38,6 +38,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- `keys create` and `POST /admin/keys` refuse an expiry that is not in the future: exit code 2
+  in the terminal and `422` from the API. A new key that is already dead was accepted without a
+  word. Ending a key now is still `keys update --expires` or a `PATCH`, which may set a past
+  date.
+- A duration too long for `--expires` (for example `99999999999d`) reports that it is too long
+  instead of failing with an `OverflowError` traceback.
 - Chats on Ollama no longer ignore `response_format`, `max_completion_tokens`,
   `frequency_penalty` and `presence_penalty`, so JSON mode and JSON schemas work. A `format` or
   `options` sent by the client still wins.
