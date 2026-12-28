@@ -38,6 +38,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- Chats on Ollama no longer ignore `response_format`, `max_completion_tokens`,
+  `frequency_penalty` and `presence_penalty`, so JSON mode and JSON schemas work. A `format` or
+  `options` sent by the client still wins.
 - `localgate audit` and the dashboard's Activity page also show keys created, changed or revoked
   in the terminal, with the name and limits. Only changes made in the dashboard or the admin API
   were recorded.
