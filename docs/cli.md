@@ -124,8 +124,10 @@ localgate deploy --domain gw.example.com --target compose -o deploy/
 
 ## `localgate health`
 
-Checks that the inference backend and the database can be reached, and counts the backend's
-models. Exits with 1 if either check fails.
+Checks that the configured inference backend(s) and the database can be reached, and counts
+each reachable backend's models. When `LOCALGATE_BACKENDS` is set, each entry is checked and
+printed on its own line with its name and address instead of `LOCALGATE_BACKEND_URL`. Exits
+with 1 if any backend or the database check fails.
 
 ```bash
 localgate health

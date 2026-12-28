@@ -8,11 +8,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
+  assistant `tool_calls` entry when the tool message omits `name`.
 - `localgate serve` now always passes `proxy_headers` to uvicorn, so `--no-proxy-headers`
   and the default actually ignore `X-Forwarded-*` headers instead of inheriting uvicorn's
   `127.0.0.1` default; `--forwarded-allow-ips` without `--proxy-headers` now exits with
   code 2. If you run localgate behind a reverse proxy on the same machine, pass
   `--proxy-headers` (and `--forwarded-allow-ips` if needed).
+- `localgate health` now checks every backend in `LOCALGATE_BACKENDS` (printing each
+  entry's name, address and model count on its own line and exiting with 1 if any is
+  unreachable) instead of checking `LOCALGATE_BACKEND_URL`.
 
 ## [1.5.0] — 2026-12-28
 
