@@ -35,6 +35,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
+  assistant `tool_calls` entry when the tool message omits `name`.
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.
