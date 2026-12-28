@@ -7,6 +7,8 @@ embed text through the same base URL and the same key as everything else.
 
 from __future__ import annotations
 
+import base64
+import struct
 import time
 
 from fastapi import APIRouter, Depends, Request
@@ -25,6 +27,12 @@ from localgate.db.models import APIKey
 from localgate.db.repositories.usage import UsageRepository
 
 router = APIRouter(tags=["embeddings"])
+
+
+def _encode(vector: list[float], encoding_format: str) -> list[float] | str:
+    if encoding_format == "base64":
+        return base64.b64encode(struct.pack(f"<{len(vector)}f", *vector)).decode("ascii")
+    return vector
 
 
 @router.post("/v1/embeddings", response_model=EmbeddingsResponse)
@@ -86,6 +94,9 @@ async def create_embeddings(
 
     return EmbeddingsResponse(
         model=model,
-        data=[EmbeddingItem(index=i, embedding=vector) for i, vector in enumerate(vectors)],
+        data=[
+            EmbeddingItem(index=i, embedding=_encode(vector, body.encoding_format))
+            for i, vector in enumerate(vectors)
+        ],
         usage=Usage(prompt_tokens=prompt_tokens, total_tokens=prompt_tokens),
     )
