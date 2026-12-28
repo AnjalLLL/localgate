@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
+  `mkdocs build --strict`; deployment still runs only from `main`.
+
 ## [1.4.0] — 2026-12-28
 
 ### Added
