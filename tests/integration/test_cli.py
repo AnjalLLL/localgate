@@ -14,7 +14,11 @@ import pytest
 from typer.testing import CliRunner
 from uvicorn.importer import import_from_string
 
-from localgate.cli import app
+# Typer/Rich caches the terminal width when the CLI module is imported, and CI
+# runners can expose a width that splits option names in usage errors.
+os.environ["COLUMNS"] = "200"
+
+from localgate.cli import app  # noqa: E402
 
 runner = CliRunner()
 
