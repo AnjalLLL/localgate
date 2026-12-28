@@ -214,13 +214,11 @@ def test_health_checks_every_entry_in_localgate_backends(env, monkeypatch):
     assert result.exit_code == 1
     lines = [line for line in result.stdout.splitlines() if "backend" in line]
     assert len(lines) == 2
-    assert "gpu-ok" in lines[0]
-    assert "http://gpu-ok.local:11434" in lines[0]
+    assert lines[0].partition(" (")[0] == "✓ backend  gpu-ok"
+    assert lines[0].partition("at ")[2].partition(")")[0] == backends[0]["url"]
     assert "model" in lines[0]
-    assert "gpu-down" in lines[1]
-    assert "http://127.0.0.1:1" in lines[1]
-    assert "unreachable" in lines[1]
-    assert "ignored-single.local" not in result.stdout
+    assert lines[1] == f"✗ backend  gpu-down (ollama at {backends[1]['url']}) is unreachable"
+    assert "ignored-single" not in result.stdout
 
 
 def test_health_succeeds_when_all_localgate_backends_are_reachable(env, monkeypatch):
@@ -235,8 +233,10 @@ def test_health_succeeds_when_all_localgate_backends_are_reachable(env, monkeypa
     assert result.exit_code == 0, result.output
     lines = [line for line in result.stdout.splitlines() if "backend" in line]
     assert len(lines) == 2
-    assert "gpu-a" in lines[0] and "http://gpu-a.local:11434" in lines[0] and "model" in lines[0]
-    assert "gpu-b" in lines[1] and "http://gpu-b.local:11434" in lines[1] and "model" in lines[1]
+    for line, backend in zip(lines, backends, strict=True):
+        assert line.partition(" (")[0] == f"✓ backend  {backend['name']}"
+        assert line.partition("at ")[2].partition(")")[0] == backend["url"]
+        assert "model" in line
 
 
 def test_a_bad_config_is_a_readable_message_not_a_traceback(env, monkeypatch):
