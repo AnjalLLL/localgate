@@ -344,9 +344,9 @@ def test_users_create_rejects_a_short_password(env):
 def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
     assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
     args = ["keys", "create"] if option == "--name" else ["keys", "create", "--name", "x"]
-    result = runner.invoke(app, [*args, option, value])
+    result = runner.invoke(app, [*args, option, value], env={"COLUMNS": "200"})
     assert result.exit_code == 2, result.output
-    assert option in result.output
+    assert option in result.output + result.stderr
     assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == []
 
 
@@ -363,9 +363,11 @@ def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
 def test_keys_update_rejects_invalid_limits_without_changing_key(env, option, value):
     assert runner.invoke(app, ["keys", "create", "--name", "x"]).exit_code == 0
     before = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
-    result = runner.invoke(app, ["keys", "update", before[0]["id"], option, value])
+    result = runner.invoke(
+        app, ["keys", "update", before[0]["id"], option, value], env={"COLUMNS": "200"}
+    )
     assert result.exit_code == 2, result.output
-    assert option in result.output
+    assert option in result.output + result.stderr
     assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout) == before
 
 
