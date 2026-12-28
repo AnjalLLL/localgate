@@ -8,14 +8,20 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Request-duration and first-token latency histograms retain their short buckets and
-  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- Request-duration and first-token latency histograms retain their short buckets and
+  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
+
+### Fixed
+
+- `localgate keys create` and `keys update` reject invalid numeric limits and create also
+  checks the key name length, matching the admin API. Zero still clears optional limits
+  on update.
 
 ## [1.4.0] — 2026-12-28
 
