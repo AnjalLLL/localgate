@@ -143,6 +143,15 @@ Upgrading from localgate 0.1–0.2 is handled automatically — see
 | `localgate_rate_limited_total` | Keys hitting their ceiling |
 | `localgate_cache_events_total{outcome}` | Cache hit rate |
 | `localgate_backend_up` | 1/0 from the last health check |
+| `localgate_inference_active{backend}` | Requests running on a slot right now |
+| `localgate_inference_queued{backend}` | Requests waiting for a free slot |
+| `localgate_queue_rejected_total{backend,reason}` | 503s because the queue was full or the wait timed out |
+
+A rising `localgate_inference_queued` while `localgate_inference_active` sits at its ceiling
+means the gateway is saturated: requests will time out with 503 rather than get faster.
+`LOCALGATE_MAX_CONCURRENT_REQUESTS` (default 2) sets the slots per backend; match it to the
+backend's own parallelism. `LOCALGATE_MAX_QUEUE` (100) caps the waiters and
+`LOCALGATE_QUEUE_TIMEOUT` (60 s) bounds how long one may wait.
 
 Alerts worth having: `localgate_backend_up == 0`, a rising
 `rate(localgate_backend_errors_total[5m])`, and p99 of `request_duration_seconds` against

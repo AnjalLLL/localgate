@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Document the queue metrics in the deployment and API references:
+  `localgate_inference_active`, `localgate_inference_queued` and
+  `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
+  slots and queue.
+
 ## [1.4.0] — 2026-12-28
 
 ### Added
