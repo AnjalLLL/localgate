@@ -2143,10 +2143,15 @@ def keys_usage(key_id: str = typer.Argument(..., help="The key's id (from `keys 
     """Show token usage for one key."""
     settings = _settings()
 
-    async def fetch(session: Any) -> dict:
+    async def fetch(session: Any) -> dict | None:
+        if await APIKeyRepository(session).get(key_id) is None:
+            return None
         return await UsageRepository(session).summary_for_key(key_id)
 
     summary = _run(_with_session(settings, fetch))
+    if summary is None:
+        typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
     typer.echo(json.dumps(summary, indent=2))
 
 

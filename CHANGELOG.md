@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
 
+### Fixed
+
+- `localgate keys usage` now exits with an error for an unknown key ID rather than
+  printing an apparently valid summary of zero usage.
+
 ## [1.4.0] — 2026-12-28
 
 ### Added

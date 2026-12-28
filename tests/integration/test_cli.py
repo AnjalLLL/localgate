@@ -125,6 +125,36 @@ def test_revoking_an_unknown_key_fails_loudly(env):
     assert result.exit_code == 1
 
 
+def test_keys_usage_unknown_id_fails_like_revoke(env):
+    assert runner.invoke(app, ["db", "upgrade"]).exit_code == 0
+    missing_id = "no-such-key"
+    revoked = runner.invoke(app, ["keys", "revoke", missing_id])
+    usage = runner.invoke(app, ["keys", "usage", missing_id])
+    assert usage.exit_code == revoked.exit_code == 1
+    assert usage.stdout == ""
+    assert usage.stderr == revoked.stderr == "No API key with id 'no-such-key'.\n"
+
+
+def test_keys_usage_existing_unused_key_returns_zero_counts(env):
+    assert runner.invoke(app, ["keys", "create", "--name", "unused"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+    result = runner.invoke(app, ["keys", "usage", key_id])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "api_key_id": key_id,
+        "request_count": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "avg_latency_ms": 0.0,
+    }
+    # Revoking a key preserves its usage history.
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+    revoked = runner.invoke(app, ["keys", "usage", key_id])
+    assert revoked.exit_code == 0, revoked.output
+    assert json.loads(revoked.stdout) == json.loads(result.stdout)
+
+
 def test_running_against_an_unmigrated_database_says_how_to_fix_it(env):
     """The most likely failure on a fresh install deserves a sentence, not a
     SQLAlchemy traceback."""
