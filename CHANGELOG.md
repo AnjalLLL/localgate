@@ -41,6 +41,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- `localgate keys create` (and its help text and docs) now reports accurately whether an
+  encrypted copy of the key was stored so an admin can show it again, instead of always
+  claiming it cannot be shown again.
 - `keys create` and `POST /admin/keys` refuse an expiry that is not in the future: exit code 2
   in the terminal and `422` from the API. A new key that is already dead was accepted without a
   word. Ending a key now is still `keys update --expires` or a `PATCH`, which may set a past

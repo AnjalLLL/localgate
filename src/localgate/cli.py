@@ -1991,7 +1991,7 @@ def keys_create(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Create an API key and print it. This is the only time it is ever shown."""
+    """Create an API key and print it."""
     if not 1 <= len(name) <= 100:
         raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
@@ -2036,10 +2036,14 @@ def keys_create(
     typer.echo(f"  rate limit   {limit}/min")
     for part in _describe_limits(key):
         typer.echo(f"  limit        {part}")
-    typer.secho(
-        "\n  Store it now — only its hash is kept, so it cannot be shown again.\n",
-        fg=typer.colors.YELLOW,
-    )
+    if key.key_ciphertext:
+        note = (
+            "\n  Store it now. An encrypted copy is kept, so an admin can show it again "
+            "while LOCALGATE_API_KEY_REVEAL_ENABLED is true and the admin key is unchanged.\n"
+        )
+    else:
+        note = "\n  Store it now — only its hash is kept, so it cannot be shown again.\n"
+    typer.secho(note, fg=typer.colors.YELLOW)
 
 
 @keys_app.command("list")
