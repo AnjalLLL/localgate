@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `GET`, `PATCH`, and `DELETE /admin/keys/{id}`, and `POST /admin/keys/{id}/reveal`, now
+  return HTTP `404` (`not_found_error`, code `key_not_found`) instead of `400` when the
+  key id does not exist.
 - The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
   `mkdocs build --strict`; deployment still runs only from `main`.
 - Document the queue metrics in the deployment and API references:
