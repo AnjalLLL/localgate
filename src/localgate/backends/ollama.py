@@ -92,25 +92,33 @@ def _native_format(response_format: Any) -> Any:
 def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any]:
     """An OpenAI-shaped chat request as an ``/api/chat`` body."""
     messages: list[dict[str, Any]] = []
+    call_names: dict[str, str] = {}
     for message in request.get("messages", []):
         item: dict[str, Any] = {
             "role": message.get("role", "user"),
             "content": _text_content(message.get("content")),
         }
         if message.get("tool_calls"):
-            item["tool_calls"] = [
-                {
-                    "function": {
-                        "name": (call.get("function") or {}).get("name", ""),
-                        "arguments": _native_arguments(
-                            (call.get("function") or {}).get("arguments")
-                        ),
+            native_calls = []
+            for call in message["tool_calls"]:
+                fn = call.get("function") or {}
+                call_id = call.get("id")
+                name = fn.get("name", "")
+                if call_id and name:
+                    call_names[call_id] = name
+                native_calls.append(
+                    {
+                        "function": {
+                            "name": name,
+                            "arguments": _native_arguments(fn.get("arguments")),
+                        }
                     }
-                }
-                for call in message["tool_calls"]
-            ]
-        if message.get("role") == "tool" and message.get("name"):
-            item["tool_name"] = message["name"]
+                )
+            item["tool_calls"] = native_calls
+        if message.get("role") == "tool":
+            tool_name = message.get("name") or call_names.get(message.get("tool_call_id") or "")
+            if tool_name:
+                item["tool_name"] = tool_name
         messages.append(item)
 
     options = dict(request.get("options") or {})
