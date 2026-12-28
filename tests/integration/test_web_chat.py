@@ -3,6 +3,8 @@ reference material, citations come back, and the extension never reaches the bac
 
 import json
 
+import pytest
+
 from localgate.web.search import SearchChain, SearchResult, WebSearchError
 
 
@@ -91,6 +93,68 @@ async def test_streaming_sends_citations_as_a_final_chunk(app, client, auth_head
     ]
     last = frames[-1]
     assert last["choices"] == [] and last["localgate"]["citations"][0]["url"] == "https://t.example"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("found", [True, False])
+async def test_a_cached_reply_carries_the_same_sources(
+    app, client, auth_headers, monkeypatch, stream, found
+):
+    app.state.settings.cache_enabled = True
+    app.state.search_chain = (
+        fake_chain([SearchResult("T", "https://t.example", "snippet")])
+        if found
+        else fake_chain(error="all providers down")
+    )
+
+    async def no_fetch(*args, **kwargs):
+        from localgate.web.fetch import FetchError  # noqa: PLC0415
+
+        raise FetchError("offline test")
+
+    monkeypatch.setattr("localgate.web.research.fetch_page", no_fetch)
+
+    async def ask(**extra) -> list[dict]:
+        """The chunks of a stream, or the one body."""
+        resp = await client.post(
+            "/v1/chat/completions",
+            headers=auth_headers,
+            json={
+                "model": "fake-model",
+                "stream": stream,
+                "messages": [{"role": "user", "content": "hi"}],
+                **extra,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        if not stream:
+            return [resp.json()]
+        assert resp.text.rstrip().endswith("data: [DONE]")
+        return [
+            json.loads(line[len("data: ") :])
+            for line in resp.text.splitlines()
+            if line.startswith("data: {")
+        ]
+
+    search = {"localgate": {"web_search": True}}
+    fresh = await ask(**search)
+    cached = await ask(**search)
+    assert app.state.cache.stats()["hits"] == 1
+    assert [c["url"] for c in fresh[-1]["localgate"]["citations"]] == (
+        ["https://t.example"] if found else []
+    )
+    assert cached[-1]["localgate"] == fresh[-1]["localgate"]
+    if stream:
+        assert cached[-1] == fresh[-1]  # its own chunk, after the text
+        assert "localgate" not in cached[0]
+
+    entries = [value for _, value in app.state.cache._entries.values()]
+    assert entries and all("localgate" not in entry for entry in entries)
+    if not found:
+        # Without sources the prompt is the same as a plain request's, and so is the entry.
+        plain = await ask()
+        assert app.state.cache.stats()["hits"] == 2
+        assert all("localgate" not in part for part in plain)
 
 
 async def test_plain_requests_are_unchanged(app, client, auth_headers):

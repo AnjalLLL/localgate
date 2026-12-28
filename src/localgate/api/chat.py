@@ -158,7 +158,11 @@ async def chat_completions(
                 cached=True,
                 store_conversations=store,
             )
-            return _replay_cached(hit, model) if body.stream else hit
+            # The entry is shared, also with requests that didn't search, so the
+            # sources go into this reply only.
+            if body.stream:
+                return _replay_cached(hit, model, _web_trailer(web))
+            return hit if web is None else {**hit, "localgate": web}
 
         metrics.cache_events_total.labels(outcome="miss").inc()
 
@@ -375,9 +379,6 @@ def _stream_and_record(
             store_conversations=store_conversations,
         )
 
-    trailer = None
-    if web is not None:
-        trailer = {"object": "chat.completion.chunk", "choices": [], "localgate": web}
     return relay_stream(
         started=started,
         lease=lease,
@@ -387,8 +388,15 @@ def _stream_and_record(
         payload=payload,
         render=lambda chunk: chunk if include_usage else _without_unasked_usage(chunk),
         record=record,
-        trailer=trailer,
+        trailer=_web_trailer(web),
     )
+
+
+def _web_trailer(web: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The last chunk of a stream that searched the web: its sources, or why there are none."""
+    if web is None:
+        return None
+    return {"object": "chat.completion.chunk", "choices": [], "localgate": web}
 
 
 @dataclass(frozen=True)
@@ -666,13 +674,15 @@ def _synthesize_response(
     }
 
 
-def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
+def _replay_cached(
+    response: dict[str, Any], model: str, trailer: dict[str, Any] | None = None
+) -> StreamingResponse:
     """Replay a cached completion as SSE frames.
 
     A cache hit on a request that asked for ``stream: true`` still has to *look*
     like a stream: the client is parsing SSE and blocking on ``[DONE]``. The whole
     body arrives in a single frame, which is honest — there is nothing left to wait
-    for.
+    for. ``trailer`` is sent after it.
     """
     choice = (response.get("choices") or [{}])[0]
     message = choice.get("message") or {}
@@ -704,6 +714,8 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
                 ],
             }
         )
+        if trailer is not None:
+            yield sse_event(trailer)
         yield DONE
 
     return StreamingResponse(replay(), media_type="text/event-stream", headers=SSE_HEADERS)

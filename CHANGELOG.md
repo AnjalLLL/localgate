@@ -29,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.
+- With the prompt cache on, a repeated `web_search` chat keeps its `localgate` part with the
+  citations, streamed or not. The cached reply used to arrive without it.
 - `localgate keys usage` now exits with an error for an unknown key ID rather than
   printing an apparently valid summary of zero usage.
 - Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
