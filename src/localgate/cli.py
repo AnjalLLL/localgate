@@ -1945,6 +1945,14 @@ def _describe_limits(key: Any) -> list[str]:
     return parts
 
 
+def _loggable(columns: dict[str, Any]) -> dict[str, Any]:
+    """Column values for the audit log, which stores JSON."""
+    return {
+        name: value.isoformat() if isinstance(value, datetime) else value
+        for name, value in columns.items()
+    }
+
+
 @keys_app.command("create")
 def keys_create(
     name: str = typer.Option(..., "--name", "-n", help="A label, e.g. the app that will use it."),
@@ -2006,6 +2014,8 @@ def keys_create(
         return await _with_session(settings, create)
 
     key, raw_key = _run(migrate_then_create())
+    limits = _loggable({"rate_limit_per_min": limit, **policy})
+    _audit_cli(settings, "key.created", key.id, name=name, limits=limits)
 
     typer.secho(f"\n  {raw_key}\n", fg=typer.colors.GREEN, bold=True)
     typer.echo(f"  id           {key.id}")
@@ -2079,6 +2089,7 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
+    _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 
@@ -2143,6 +2154,7 @@ def keys_update(
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
+    _audit_cli(settings, "key.updated", key_id, name=key.name, changes=_loggable(columns))
     summary = [f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
     typer.secho(f"Updated {key_id}: " + " · ".join(summary), fg=typer.colors.GREEN)
 
