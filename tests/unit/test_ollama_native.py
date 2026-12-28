@@ -4,6 +4,7 @@
 import json
 
 import httpx
+import pytest
 
 from localgate.backends.ollama import OllamaBackend, from_native_response, to_native_request
 from localgate.backends.openai_compat import OpenAICompatBackend
@@ -39,6 +40,58 @@ def test_to_native_request_converts_tool_history_and_options():
     assert body["messages"][2]["tool_name"] == "read_file"
     assert body["tools"] == request["tools"]
     assert body["stream"] is False
+
+
+@pytest.mark.parametrize(
+    ("sent", "options"),
+    [
+        ({"max_completion_tokens": 50}, {"num_predict": 50}),
+        # A key's reply limit fills in max_tokens; the client's smaller number has to hold.
+        ({"max_tokens": 100, "max_completion_tokens": 50}, {"num_predict": 50}),
+        ({"frequency_penalty": 0.5}, {"frequency_penalty": 0.5}),
+        ({"presence_penalty": -0.5}, {"presence_penalty": -0.5}),
+        ({"max_completion_tokens": 50, "options": {"num_predict": 7}}, {"num_predict": 7}),
+        (
+            {
+                "frequency_penalty": 0.5,
+                "presence_penalty": 0.5,
+                "options": {"frequency_penalty": 1.0, "presence_penalty": 0},
+            },
+            {"frequency_penalty": 1.0, "presence_penalty": 0},
+        ),
+    ],
+)
+def test_to_native_request_translates_openai_options(sent, options):
+    assert to_native_request({"model": "m", **sent}, stream=False)["options"] == options
+
+
+_SCHEMA = {"type": "object", "properties": {"city": {"type": "string"}}}
+
+
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        ({"response_format": {"type": "json_object"}}, "json"),
+        (
+            {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {"name": "place", "strict": True, "schema": _SCHEMA},
+                }
+            },
+            _SCHEMA,
+        ),
+        ({"response_format": {"type": "json_object"}, "format": _SCHEMA}, _SCHEMA),
+        ({"response_format": {"type": "text"}}, None),
+        ({"response_format": {"type": "json_schema"}}, None),
+        ({"response_format": {"type": "json_schema", "json_schema": "place"}}, None),
+        ({}, None),
+    ],
+)
+def test_to_native_request_translates_response_format(sent, expected):
+    body = to_native_request({"model": "m", **sent}, stream=False)
+    assert body.get("format") == expected
+    assert ("format" in body) == (expected is not None)
 
 
 def test_from_native_response_produces_openai_tool_calls_and_usage():

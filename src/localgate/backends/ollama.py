@@ -27,13 +27,18 @@ import httpx
 
 from localgate.backends.openai_compat import OpenAICompatBackend, _raise_for_stream_status
 
-#: OpenAI sampling fields and their Ollama ``options`` equivalents.
+#: OpenAI sampling fields and their Ollama ``options`` equivalents. When two map to the
+#: same option, the one listed first wins: ``max_completion_tokens`` replaced ``max_tokens``,
+#: and a key's reply limit fills in ``max_tokens`` even if the client asked for less here.
 _OPTION_FIELDS = {
+    "max_completion_tokens": "num_predict",
     "max_tokens": "num_predict",
     "temperature": "temperature",
     "top_p": "top_p",
     "stop": "stop",
     "seed": "seed",
+    "frequency_penalty": "frequency_penalty",
+    "presence_penalty": "presence_penalty",
 }
 
 
@@ -69,6 +74,19 @@ def _native_arguments(raw: Any) -> dict[str, Any]:
     except (TypeError, json.JSONDecodeError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _native_format(response_format: Any) -> Any:
+    """OpenAI's ``response_format`` as Ollama's ``format``: ``"json"``, a JSON schema, or
+    None for plain text."""
+    if not isinstance(response_format, dict):
+        return None
+    if response_format.get("type") == "json_object":
+        return "json"
+    if response_format.get("type") == "json_schema":
+        wrapper = response_format.get("json_schema")
+        return wrapper.get("schema") if isinstance(wrapper, dict) else None
+    return None
 
 
 def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any]:
@@ -111,6 +129,10 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
     for key in ("format", "keep_alive"):
         if request.get(key) is not None:
             body[key] = request[key]
+    if "format" not in body:
+        native_format = _native_format(request.get("response_format"))
+        if native_format is not None:
+            body["format"] = native_format
     return body
 
 

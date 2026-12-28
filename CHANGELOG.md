@@ -26,6 +26,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Chats on Ollama no longer ignore `response_format`, `max_completion_tokens`,
+  `frequency_penalty` and `presence_penalty`, so JSON mode and JSON schemas work. A `format` or
+  `options` sent by the client still wins.
 - `localgate keys create` and `keys update` reject invalid numeric limits and create also
   checks the key name length, matching the admin API. Zero still clears optional limits
   on update.
