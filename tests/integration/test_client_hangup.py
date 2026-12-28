@@ -20,6 +20,7 @@ from tests.conftest import TEST_ADMIN_KEY
 ROUTES = [
     ("/v1/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "hi"}]}),
     ("/v1/completions", {"model": "m", "prompt": "hi"}),
+    ("/v1/embeddings", {"model": "m", "input": "hi"}),
 ]
 
 
@@ -41,7 +42,7 @@ async def server(app):
 async def test_hanging_up_cancels_the_backend_call(server, monkeypatch, path, payload):
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def never_finishes(self, request):
+    async def never_finishes(self, *args, **kwargs):
         started.set()
         try:
             await asyncio.sleep(60)
@@ -50,6 +51,7 @@ async def test_hanging_up_cancels_the_backend_call(server, monkeypatch, path, pa
             raise
 
     monkeypatch.setattr(FakeBackend, "chat", never_finishes)
+    monkeypatch.setattr(FakeBackend, "embed_many", never_finishes)
 
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{server}") as http:
         created = await http.post(
