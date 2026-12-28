@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
+  streaming and memory through `X-Session-ID`.
 
 ## [1.4.0] — 2026-12-28
 
