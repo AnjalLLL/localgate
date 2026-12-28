@@ -14,6 +14,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- `docs/configuration.md` now lists `LOCALGATE_TOOL_TIMEOUT_READ`, `_WRITE` and `_DELEGATE`
+  individually, and the `LOCALGATE_CANIOLLAMA_*` settings. A unit test fails when a `Settings`
+  field is missing from the page, except `LOCALGATE_BEHIND_TUNNEL`, which localgate sets itself.
 
 ## [1.4.0] — 2026-12-28
 
