@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `localgate_inference_active`, `localgate_inference_queued` and
   `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
   slots and queue.
+- `examples/langchain_example.py` reads the same environment variables as the OpenAI SDK
+  example and demonstrates normal chat, streaming and embeddings with LangChain.
 
 ## [1.4.0] — 2026-12-28
 
