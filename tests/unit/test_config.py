@@ -181,7 +181,8 @@ def test_database_url_order(tmp_path, monkeypatch, env, project, user, expected)
 
 def test_database_url_defaults_to_the_data_directory(tmp_path, monkeypatch):
     _write_env_files(tmp_path, monkeypatch, None, None)
-    assert load_settings().database_url == f"sqlite+aiosqlite:///{paths.data_dir()}/localgate.db"
+    default_db = paths.data_dir() / "localgate.db"
+    assert load_settings().database_url == f"sqlite+aiosqlite:///{default_db}"
 
 
 def test_a_saved_database_url_wins_over_an_env_file(tmp_path, monkeypatch):

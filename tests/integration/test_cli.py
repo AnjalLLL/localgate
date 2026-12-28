@@ -827,4 +827,4 @@ def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeyp
     (tmp_path / ".env").write_text("LOCALGATE_DATABASE_URL=sqlite+aiosqlite:///./other.db\n")
     from_file = runner.invoke(app, ["doctor"])
     assert "sqlite+aiosqlite:///./other.db" in from_file.stdout
-    assert f"LOCALGATE_DATABASE_URL in {tmp_path / '.env'}" in from_file.stdout
+    assert f"LOCALGATE_DATABASE_URL in {(tmp_path / '.env').resolve()}" in from_file.stdout
