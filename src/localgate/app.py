@@ -16,6 +16,9 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
+from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from localgate import __version__
 from localgate.backends import available_backends
@@ -92,6 +95,56 @@ def _untrusted_response(path: str) -> Response:
     return JSONResponse(
         error_body(message, "permission_error", "untrusted_network"), status_code=403
     )
+
+
+class TrustedNetworksOnly:
+    """The dashboard, /admin, the API docs and /metrics answer only clients on
+    `admin_allowed_networks` (this machine, LANs, Tailscale by default). The
+    /v1 API — what other devices are given keys for — is unaffected.
+
+    Plain ASGI, like `RequestContextMiddleware`: a `BaseHTTPMiddleware` would stop a hung-up
+    client from cancelling its backend call."""
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            request = Request(scope)
+            path = request.url.path
+            if _is_admin_surface(path) and not self.settings.is_trusted_address(
+                client_address(request)
+            ):
+                await _untrusted_response(path)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class SecurityHeaders:
+    """Strict headers on the dashboard and landing page: scripts and styles only from this
+    origin (no inline script), no framing, no referrer leakage."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if path in ("/", "/connect") or path.startswith("/dashboard"):
+                    headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
+                    headers.setdefault("X-Frame-Options", "DENY")
+                headers.setdefault("X-Content-Type-Options", "nosniff")
+                headers.setdefault("Referrer-Policy", "no-referrer")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 async def _advertise(settings: Settings, logger: Any) -> Any:
@@ -267,29 +320,8 @@ def create_app(
 
     install_exception_handlers(app)
 
-    @app.middleware("http")
-    async def trusted_networks_only(request: Any, call_next: Any) -> Any:
-        """The dashboard, /admin, the API docs and /metrics answer only clients on
-        `admin_allowed_networks` (this machine, LANs, Tailscale by default). The
-        /v1 API — what other devices are given keys for — is unaffected."""
-        path = request.url.path
-        if _is_admin_surface(path):
-            client = client_address(request)
-            if not settings.is_trusted_address(client):
-                return _untrusted_response(path)
-        return await call_next(request)
-
-    @app.middleware("http")
-    async def security_headers(request: Any, call_next: Any) -> Any:
-        """Strict headers on the dashboard and landing page: scripts and styles only from this
-        origin (no inline script), no framing, no referrer leakage."""
-        response = await call_next(request)
-        if request.url.path in ("/", "/connect") or request.url.path.startswith("/dashboard"):
-            response.headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
-            response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        return response
+    app.add_middleware(TrustedNetworksOnly, settings=settings)
+    app.add_middleware(SecurityHeaders)
 
     from localgate.api import (
         admin_ops,

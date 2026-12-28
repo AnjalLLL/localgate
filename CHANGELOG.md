@@ -22,6 +22,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A client that hangs up while waiting for a non-streamed reply (`/v1/chat/completions`, `/v1/completions`) now stops the backend call and frees its slot, as `docs/sharing.md` says. The request-context, trusted-network and security-header middlewares were `BaseHTTPMiddleware`s, behind which the disconnect was never seen; they are plain ASGI middlewares now, with the same behaviour.
 - `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
   code changes. It used to exit with code 3 and no message.
 - With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
