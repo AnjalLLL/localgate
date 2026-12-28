@@ -161,7 +161,9 @@ async def chat_completions(
             # The entry is shared, also with requests that didn't search, so the
             # sources go into this reply only.
             if body.stream:
-                return _replay_cached(hit, model, _web_trailer(web))
+                return _replay_cached(
+                    hit, model, _web_trailer(web), include_usage=wants_stream_usage(payload)
+                )
             return hit if web is None else {**hit, "localgate": web}
 
         metrics.cache_events_total.labels(outcome="miss").inc()
@@ -674,7 +676,11 @@ def _synthesize_response(
 
 
 def _replay_cached(
-    response: dict[str, Any], model: str, trailer: dict[str, Any] | None = None
+    response: dict[str, Any],
+    model: str,
+    trailer: dict[str, Any] | None = None,
+    *,
+    include_usage: bool = False,
 ) -> StreamingResponse:
     """Replay a cached completion as SSE frames.
 
@@ -713,6 +719,9 @@ def _replay_cached(
                 ],
             }
         )
+        usage = response.get("usage")
+        if include_usage and isinstance(usage, dict):
+            yield sse_event({"choices": [], "usage": usage})
         if trailer is not None:
             yield sse_event(trailer)
         yield DONE
