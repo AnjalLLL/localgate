@@ -638,6 +638,19 @@ def test_audit_as_json(env):
     assert latest == events[:1]
 
 
+@pytest.mark.parametrize(("subcommand", "tool"), [("status", "systemctl"), ("logs", "journalctl")])
+def test_service_commands_report_missing_tools(env, monkeypatch, subcommand, tool):
+    plan = mock.Mock(path=None, status=[tool], logs=[tool])
+    monkeypatch.setattr("localgate.cli._service_plan", lambda args: plan)
+    monkeypatch.setattr("localgate.cli.subprocess.run", mock.Mock(side_effect=FileNotFoundError))
+
+    result = runner.invoke(app, ["service", subcommand])
+
+    assert result.exit_code == 1, result.output
+    assert f"{tool} isn't available on this machine." in result.output
+    assert "Traceback" not in result.output
+
+
 def test_serve_shares_by_default_and_local_keeps_it_here(fresh, monkeypatch):
     started: list[dict] = []
     monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: started.append(kwargs))

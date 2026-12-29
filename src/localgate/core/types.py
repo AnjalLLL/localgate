@@ -19,11 +19,11 @@ import time
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from localgate.core.token_counter import decode_tokens
 
-Role = Literal["system", "user", "assistant", "tool", "function"]
+Role = Literal["system", "developer", "user", "assistant", "tool", "function"]
 
 
 class ChatMessage(BaseModel):
@@ -34,6 +34,12 @@ class ChatMessage(BaseModel):
     role: Role
     content: str | list[dict[str, Any]] | None = None
     name: str | None = None
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def _normalize_developer_role(cls, value: Role) -> Role:
+        # Local models, memory, and web search only recognize "system".
+        return "system" if value == "developer" else value
 
     def text(self) -> str:
         """Flattens content to plain text.
