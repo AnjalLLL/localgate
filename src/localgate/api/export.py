@@ -79,9 +79,11 @@ async def export_all(session: AsyncSession = Depends(get_session)) -> JSONRespon
             {
                 "id": s.id,
                 "session_id": s.session_id,
+                "api_key_id": s.api_key_id,
                 "content": s.content,
                 "covers_until": s.covers_until.isoformat(),
                 "message_count": s.message_count,
+                "created_at": s.created_at.isoformat(),
             }
             for s in summaries
         ],
