@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Preserve Ollama native thinking controls and the provider-supplied `reasoning` field in
+  normal and streaming chat responses, separately from answer content. Map OpenAI
+  reasoning-effort aliases `minimal` to `low` and `xhigh` / `ultra` to `max`.
 - Include OpenAI-compatible completion metadata on native Ollama chat replies and
   streaming chunks, with a stable completion ID and creation time per stream.
 - Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
