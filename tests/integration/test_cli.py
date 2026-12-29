@@ -816,6 +816,57 @@ def test_keys_can_be_limited_to_a_network(env):
     assert bad.exit_code != 0
 
 
+@pytest.mark.parametrize(
+    ("command", "missing"),
+    [("status", "localgate-missing-status"), ("logs", "localgate-missing-logs")],
+)
+def test_service_reports_missing_tool_without_traceback(
+    env, tmp_path, monkeypatch, command, missing
+):
+    from localgate import service
+
+    target = tmp_path / "service.unit"
+    target.write_text("unit", encoding="utf-8")
+    plan = service.ServicePlan(
+        platform="test",
+        path=target,
+        content="",
+        status=["localgate-missing-status"],
+        logs=["localgate-missing-logs"],
+    )
+    monkeypatch.setattr("localgate.cli._service_plan", lambda _args: plan)
+
+    result = runner.invoke(app, ["service", command])
+
+    assert result.exit_code == 1
+    assert missing in result.output
+    assert "Traceback" not in result.output
+
+
+def test_service_status_and_logs_use_the_plan_commands(env, tmp_path, monkeypatch):
+    import sys
+
+    from localgate import service
+
+    target = tmp_path / "service.unit"
+    target.write_text("unit", encoding="utf-8")
+    plan = service.ServicePlan(
+        platform="test",
+        path=target,
+        content="",
+        status=[sys.executable, "-c", "print('service is running')"],
+        logs=[sys.executable, "-c", "print('recent log line')"],
+    )
+    monkeypatch.setattr("localgate.cli._service_plan", lambda _args: plan)
+
+    status = runner.invoke(app, ["service", "status"])
+    assert status.exit_code == 0
+    assert "service is running" in status.stdout
+    logs = runner.invoke(app, ["service", "logs"])
+    assert logs.exit_code == 0
+    assert "recent log line" in logs.stdout
+
+
 def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeypatch):
     env_var = runner.invoke(app, ["doctor"])
     assert "LOCALGATE_DATABASE_URL env var" in env_var.stdout

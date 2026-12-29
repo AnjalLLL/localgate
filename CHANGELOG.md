@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate service status` and `localgate service logs` now print a short message naming the missing system tool and exit with 1 instead of raising a traceback when `launchctl`, `systemctl`, `tail`, `journalctl` or `schtasks` is unavailable.
 - `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
 - `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the
