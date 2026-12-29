@@ -406,6 +406,8 @@ def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
 @pytest.mark.parametrize(
     ("option", "value"),
     [
+        ("--name", ""),
+        ("--name", "x" * 101),
         ("--rate-limit", "0"),
         *[
             (option, "-5")
@@ -493,6 +495,23 @@ def test_keys_update_with_nothing_to_change_says_so(env):
     key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
     result = runner.invoke(app, ["keys", "update", key_id])
     assert result.exit_code == 2
+
+
+def test_keys_update_renames_key_and_audits(env):
+    assert runner.invoke(app, ["keys", "create", "--name", "old-name"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+
+    renamed = runner.invoke(app, ["keys", "update", key_id, "--name", "new-name"])
+    assert renamed.exit_code == 0, renamed.output
+    assert "new-name" in renamed.stdout
+
+    rows = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
+    assert rows[0]["name"] == "new-name"
+
+    audit_rows = json.loads(runner.invoke(app, ["audit", "--json"]).stdout)
+    updated = [r for r in audit_rows if r["action"] == "key.updated" and r["target"] == key_id]
+    assert updated and updated[0]["details"]["name"] == "new-name"
+    assert updated[0]["details"]["changes"] == {"name": "new-name"}
 
 
 def test_bad_expiry_is_rejected(env):

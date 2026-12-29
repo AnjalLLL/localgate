@@ -58,6 +58,49 @@ async def test_rate_limit_can_be_updated_without_reissuing_the_key(client, admin
     assert 1 <= int(limited.headers["retry-after"]) <= 60
 
 
+async def test_key_can_be_renamed_and_audited(client, admin_headers, api_key):
+    key_id, raw_key = api_key
+    renamed = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"name": "renamed-key"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "renamed-key"
+
+    fetched = (await client.get(f"/admin/keys/{key_id}", headers=admin_headers)).json()
+    assert fetched["name"] == "renamed-key"
+
+    # Renaming records the change in the audit log and keeps the same raw key working.
+    entries = (await client.get("/admin/audit", headers=admin_headers)).json()
+    updated = [e for e in entries if e["action"] == "key.updated" and e["target"] == key_id]
+    assert updated and updated[0]["details"]["name"] == "renamed-key"
+    assert updated[0]["details"]["changes"] == {"name": "renamed-key"}
+
+    chat = await client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        json={"model": "fake-model", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert chat.status_code == 200
+
+
+async def test_key_rename_rejects_null_empty_and_overlong_names(client, admin_headers, api_key):
+    key_id, _ = api_key
+    null_resp = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"name": None}
+    )
+    assert null_resp.status_code == 400
+    assert null_resp.json()["error"]["code"] == "invalid_name"
+
+    for bad_name in ("", "x" * 101):
+        resp = await client.patch(
+            f"/admin/keys/{key_id}", headers=admin_headers, json={"name": bad_name}
+        )
+        assert resp.status_code == 422
+
+    fetched = (await client.get(f"/admin/keys/{key_id}", headers=admin_headers)).json()
+    assert fetched["name"] == "test-key"
+
+
 async def test_revoked_key_cannot_authenticate(client, admin_headers, api_key):
     key_id, raw_key = api_key
     assert (await client.delete(f"/admin/keys/{key_id}", headers=admin_headers)).status_code == 200

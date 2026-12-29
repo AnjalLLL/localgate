@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `PATCH /admin/keys/{id}` and `localgate keys update --name` now allow renaming an API key
+  (1 to 100 characters, non-null) and record the change in the audit log.
+
 ### Fixed
 
 - Preserve `reasoning` when caching streamed chat replies and include it in `delta` when
