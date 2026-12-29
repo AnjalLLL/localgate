@@ -83,8 +83,8 @@ and conventions, not invented ones.
 
 The initial example uses manual mode. The agent presents file mutations as diffs; you
 can accept or decline them. Select `--plan` to queue writes for review as a batch.
-`--auto-approve` allows new files without confirmation, while overwrites and deletes
-still require approval. Shift+Tab or `/mode` switches modes during an interactive session.
+`--auto-approve` creates new files and runs common test, lint and read-only commands
+without asking, while overwrites and deletes still require approval. Shift+Tab or `/mode` switches modes during an interactive session.
 
 File tools are confined to the chosen project. Commands are offered only if a
 supported sandbox is available; use `/tools` to see what's enabled, or `--no-commands`
