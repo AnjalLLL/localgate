@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `/v1/embeddings` supports `"encoding_format": "base64"`, which makes the reply much smaller. The
+  value was ignored before.
 - Add a coding-agent guide covering model choice, project instructions, review modes and benchmarks.
 
 ### Fixed

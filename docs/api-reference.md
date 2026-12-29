@@ -147,6 +147,9 @@ another size, because the model or the backend can't provide the one asked for, 
 that names the size the model returned. Shorter vectors are only useful with a model trained for
 them, such as `nomic-embed-text` v1.5; Ollama may also shorten those of other models.
 
+`encoding_format` is `float` (the default, a list of numbers) or `base64`. With `base64`, each
+`embedding` is a base64 string of little-endian 32-bit floats, as in OpenAI's API.
+
 ---
 
 ## `GET /v1/models`
