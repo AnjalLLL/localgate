@@ -43,6 +43,27 @@ def test_to_native_request_converts_tool_history_and_options():
     assert body["stream"] is False
 
 
+@pytest.mark.parametrize(
+    ("tool_choice", "expect_tools"),
+    [(None, True), ("auto", True), ("none", False)],
+)
+def test_to_native_request_respects_tool_choice_none(tool_choice, expect_tools):
+    request = {
+        "model": "qwen",
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [{"type": "function", "function": {"name": "read_file"}}],
+        "options": {"num_ctx": 8192},
+    }
+    if tool_choice is not None:
+        request["tool_choice"] = tool_choice
+
+    body = to_native_request(request, stream=False)
+
+    assert ("tools" in body) is expect_tools
+    if expect_tools:
+        assert body["tools"] == request["tools"]
+
+
 def test_to_native_request_fills_tool_name_from_matching_call_id():
     request = {
         "model": "qwen",
