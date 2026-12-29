@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
+  is omitted (`--api-key` still works for scripts).
+
 ### Fixed
 
 - Preserve `reasoning` when caching streamed chat replies and include it in `delta` when

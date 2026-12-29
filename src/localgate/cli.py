@@ -1106,10 +1106,10 @@ def login(
         "--url",
         help="The gateway's URL (http://192.168.1.20:8000), or a name from `localgate discover`.",
     ),
-    api_key: str = typer.Option(
-        ...,
+    api_key: str | None = typer.Option(
+        None,
         "--api-key",
-        help="An API key (not the admin key) minted on that gateway.",
+        help="An API key (not the admin key) minted on that gateway. Prompted if omitted.",
     ),
 ) -> None:
     """Connect this machine to a localgate gateway running somewhere else.
@@ -1122,6 +1122,11 @@ def login(
     and checks the gateway version via /health/live.
     After login, `localgate code --remote` will route to this gateway.
     """
+    if api_key is None:
+        api_key = typer.prompt("API key", hide_input=True).strip()
+    if not api_key:
+        typer.secho("API key can't be empty.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
     if api_key == INSECURE_ADMIN_KEY:
         typer.secho(
             "This looks like an admin key. Use the API key you were given.",

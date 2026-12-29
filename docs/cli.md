@@ -343,10 +343,10 @@ connection for `localgate code`. You don't need it for a gateway on this machine
 | Option | Description |
 |---|---|
 | `--url` | The gateway's address, or its name from [`discover`](#localgate-discover). Required. |
-| `--api-key` | An API key from that gateway, not its admin key. Required. |
+| `--api-key` | An API key from that gateway, not its admin key. Optional; if omitted, `login` prompts for it without echoing. |
 
 ```bash
-localgate login --url http://192.168.1.20:8000 --api-key lg_...
+localgate login --url http://192.168.1.20:8000
 ```
 
 ## `localgate whoami`
