@@ -350,3 +350,59 @@ async def test_reasoning_effort_only_keeps_openai_compatible_route():
     assert seen[0][0] == "/v1/chat/completions"
     assert seen[0][1]["reasoning_effort"] == "low"
     assert "think" not in seen[0][1]
+
+
+def _model_that_cannot_think(bodies: list[dict], error: str = '"m" does not support thinking'):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body.get("think"):
+            return httpx.Response(400, json={"error": error})
+        return httpx.Response(200, json={"message": {"content": "hi"}, "done": True})
+
+    backend = OllamaBackend("http://test")
+    backend._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://test"
+    )
+    return backend
+
+
+async def _reply(backend: OllamaBackend, request: dict, stream: bool) -> str:
+    if not stream:
+        return (await backend.chat(request))["choices"][0]["message"]["content"]
+    chunks = [chunk async for chunk in backend.chat_stream(request)]
+    return "".join(chunk["choices"][0]["delta"].get("content", "") for chunk in chunks)
+
+
+NATIVE_REQUEST = {
+    "model": "m",
+    "messages": [{"role": "user", "content": "hello"}],
+    "options": {"num_ctx": 4096},
+}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_reasoning_effort_is_left_out_for_a_model_that_cannot_think(stream):
+    bodies: list[dict] = []
+    backend = _model_that_cannot_think(bodies)
+
+    assert await _reply(backend, {**NATIVE_REQUEST, "reasoning_effort": "low"}, stream) == "hi"
+    assert [body.get("think") for body in bodies] == ["low", None]
+    assert bodies[1]["options"] == {"num_ctx": 4096}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"think": True, "reasoning_effort": "low"}, '"m" does not support thinking'),
+        ({"reasoning_effort": "low"}, "invalid options"),
+    ],
+)
+async def test_other_refusals_are_reported_and_not_sent_again(stream, fields, error):
+    bodies: list[dict] = []
+    backend = _model_that_cannot_think(bodies, error)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await _reply(backend, {**NATIVE_REQUEST, **fields}, stream)
+    assert len(bodies) == 1
