@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `system` for local backends, memory, and web search.
 - `localgate service status` and `service logs` report a missing system tool with a short
   message and exit code 1 instead of a `FileNotFoundError` traceback.
+- The API reference now documents both conversation limits and shows which
+  `/health` fields are visible to each caller.
 - `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
 - `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the
