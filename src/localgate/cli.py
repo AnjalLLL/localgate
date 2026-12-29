@@ -890,7 +890,11 @@ def service_status() -> None:
     if plan.path is not None and not plan.path.exists():
         typer.echo("Not installed. Install it with: localgate service install")
         raise typer.Exit(code=1)
-    result = subprocess.run(plan.status, check=False, capture_output=True, text=True)  # noqa: S603
+    try:
+        result = subprocess.run(plan.status, check=False, capture_output=True, text=True)  # noqa: S603
+    except FileNotFoundError as exc:
+        typer.secho(f"  {plan.status[0]} isn't available on this machine.", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
     typer.echo((result.stdout or result.stderr).strip() or "(no output)")
     raise typer.Exit(code=0 if result.returncode == 0 else 1)
 
@@ -899,7 +903,11 @@ def service_status() -> None:
 def service_logs() -> None:
     """The background gateway's recent log output."""
     plan = _service_plan([])
-    result = subprocess.run(plan.logs, check=False, capture_output=True, text=True)  # noqa: S603
+    try:
+        result = subprocess.run(plan.logs, check=False, capture_output=True, text=True)  # noqa: S603
+    except FileNotFoundError as exc:
+        typer.secho(f"  {plan.logs[0]} isn't available on this machine.", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
     typer.echo((result.stdout or result.stderr).strip() or "(no log output yet)")
 
 
