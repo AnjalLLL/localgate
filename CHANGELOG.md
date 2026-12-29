@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Accept messages with role `developer` on `/v1/chat/completions` and normalize them to
+  `system` for local backends, memory, and web search.
 - `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
 - `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the

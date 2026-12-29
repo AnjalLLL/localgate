@@ -338,3 +338,44 @@ async def test_a_cached_stream_keeps_the_finish_reason_of_the_original(
     whole = await client.post("/v1/chat/completions", headers=auth_headers, json=body)
     assert whole.json()["choices"][0]["finish_reason"] == cached
     assert stream_calls == 1
+
+
+async def test_developer_role_is_forwarded_as_system_and_unknown_roles_stay_422(
+    client, auth_headers, app
+):
+    forwarded: list[dict] = []
+    original_chat = app.state.backend.chat
+
+    async def capture_chat(payload):
+        forwarded.append(payload)
+        return await original_chat(payload)
+
+    app.state.backend.chat = capture_chat
+
+    resp = await client.post(
+        "/v1/chat/completions",
+        headers=auth_headers,
+        json={
+            "model": "fake-model",
+            "messages": [
+                {"role": "developer", "content": "Answer in one sentence."},
+                {"role": "user", "content": "hello"},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    assert forwarded[0]["messages"] == [
+        {"role": "system", "content": "Answer in one sentence."},
+        {"role": "user", "content": "hello"},
+    ]
+
+    bad = await client.post(
+        "/v1/chat/completions",
+        headers=auth_headers,
+        json={
+            "model": "fake-model",
+            "messages": [{"role": "moderator", "content": "hello"}],
+        },
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["type"] == "invalid_request_error"
