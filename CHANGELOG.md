@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
+  text, and unsupported formats are rejected with a 400 `unsupported_format` error.
+
 ## [1.5.1] — 2026-12-29
 
 ### Added
