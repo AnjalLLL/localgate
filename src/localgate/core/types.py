@@ -118,6 +118,7 @@ class EmbeddingsRequest(BaseModel):
     model: str | None = None
     input: str | list[str] | list[int] | list[list[int]]
     dimensions: int | None = Field(default=None, ge=1)
+    encoding_format: Literal["float", "base64"] = "float"
 
     def inputs(self) -> list[str]:
         """The texts to embed. Token ids are decoded, because a local model has its
@@ -153,7 +154,7 @@ class ModelList(BaseModel):
 class EmbeddingItem(BaseModel):
     object: Literal["embedding"] = "embedding"
     index: int
-    embedding: list[float]
+    embedding: list[float] | str
 
 
 class EmbeddingsResponse(BaseModel):
