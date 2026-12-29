@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add a coding-agent guide covering model choice, project instructions, review modes and benchmarks.
+
 ### Fixed
 
 - Preserve Ollama native thinking controls and the provider-supplied `reasoning` field in
