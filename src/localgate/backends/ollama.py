@@ -133,7 +133,7 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
         "stream": stream,
         "options": options,
     }
-    if request.get("tools"):
+    if request.get("tools") and request.get("tool_choice") != "none":
         body["tools"] = request["tools"]
     for key in ("format", "keep_alive", "think"):
         if request.get(key) is not None:

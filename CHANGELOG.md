@@ -10,6 +10,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
+- `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the
+  model is no longer offered tools the client explicitly ruled out.
 
 ## [1.5.1] — 2026-12-29
 
