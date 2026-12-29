@@ -942,7 +942,8 @@ def audit(
 @app.command()
 def doctor() -> None:
     """Diagnose the localgate installation: config paths, env files loaded, database URL source,
-    secret file permissions, and backend/embedding model reachability.
+    secret file permissions, database connectivity, and network exposure. It does not contact
+    the inference backend; run `localgate health` for that.
     """
     ok = True
 
@@ -1402,7 +1403,7 @@ def code(
     theme: str | None = typer.Option(
         None,
         "--theme",
-        help="One of dark, light, none. Persists to the config file when set.",
+        help="One of sunrise, dark, light, none. Persists to the config file when set.",
     ),
     no_color: bool = typer.Option(
         False, "--no-color", help="Disable colored output. Also respects the NO_COLOR env var."
