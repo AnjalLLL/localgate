@@ -168,11 +168,14 @@ An unknown model and one hidden from that key both return `404` with error code
 
 ## `GET /v1/conversations`
 
-The calling key's sessions, most recently active first.
+The calling key's sessions, most recently active first. Returns up to 50 sessions by
+default. Set `?limit=` to a value from 1 to 500 to change the number of sessions.
 
 ## `GET /v1/conversations/{session_id}`
 
-Full history for one session, plus its rolling summary and memory-chunk count.
+The newest 200 messages in the session by default, plus its rolling summary and
+memory-chunk count. Use `?limit=` to request 1 to 1000 messages. The messages in
+the response are ordered oldest first.
 
 ```json
 {
@@ -307,13 +310,25 @@ Full readiness: backend reachability, database connectivity, memory config, cach
 and configuration warnings. Returns **503** when a hard dependency is down, so a load
 balancer can act on the status code alone.
 
+Clients on trusted networks and authenticated admins see the full response. Other
+clients receive only `status` and `version`. Here's a full response with the fake
+backend and memory disabled.
+
 ```json
 {
   "status": "ok",
-  "version": "0.7.0",
-  "backend": {"type": "ollama", "url": "http://localhost:11434", "reachable": true},
+  "version": "1.5.1",
+  "uptime_seconds": 0.1,
+  "backend": {"type": "fake", "url": "", "reachable": true},
+  "backends": [
+    {
+      "name": "fake", "type": "fake", "url": "", "reachable": true,
+      "active": 0, "queued": 0, "max_concurrent": 2
+    }
+  ],
   "database": {"dialect": "sqlite+aiosqlite", "connected": true, "error": null},
-  "memory": {"enabled": true, "embedding_model": "nomic-embed-text"},
+  "memory": {"enabled": false, "embedding_model": "nomic-embed-text"},
+  "cache": {"enabled": false},
   "warnings": []
 }
 ```
