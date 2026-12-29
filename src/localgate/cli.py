@@ -2157,6 +2157,7 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
 @keys_app.command("update")
 def keys_update(
     key_id: str = typer.Argument(..., help="The key's id (from `keys list`)."),
+    name: str | None = typer.Option(None, "--name", help="New name for this key."),
     rate_limit: int | None = typer.Option(
         None, "--rate-limit", min=1, help="New requests-per-minute limit for this key."
     ),
@@ -2183,7 +2184,7 @@ def keys_update(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Change a key's rate limit or other limits without reissuing it."""
+    """Change a key's name or limits without reissuing it."""
     settings = _settings()
     columns = _limit_columns(
         models=models,
@@ -2197,6 +2198,10 @@ def keys_update(
     )
     if rate_limit is not None:
         columns["rate_limit_per_min"] = rate_limit
+    if name is not None:
+        if not 1 <= len(name) <= 100:
+            raise typer.BadParameter("must be 1 to 100 characters.", param_hint="'--name'")
+        columns["name"] = name
     if not columns:
         typer.secho("Nothing to change — pass at least one option.", fg=typer.colors.YELLOW)
         raise typer.Exit(code=2)

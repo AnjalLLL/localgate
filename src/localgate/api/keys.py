@@ -74,6 +74,7 @@ class CreateKeyRequest(KeyLimits):
 class UpdateKeyRequest(KeyLimits):
     """Partial update: send only what changes; null clears a limit."""
 
+    name: str | None = Field(default=None, min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
 
 
@@ -216,10 +217,14 @@ async def update_key(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> KeyResponse:
-    """Change a key's rate limit and other limits without reissuing it. Only the
+    """Change a key's name or limits without reissuing it. Only the
     fields sent change; null clears a limit."""
     repo = APIKeyRepository(session)
     fields = body.columns(only_set=True)
+    if "name" in body.model_fields_set:
+        if body.name is None:
+            raise InvalidRequestError("name can't be null.", code="invalid_name")
+        fields["name"] = body.name
     if "rate_limit_per_min" in body.model_fields_set:
         if body.rate_limit_per_min is None:
             raise InvalidRequestError("rate_limit_per_min can't be null.", code="invalid_limit")

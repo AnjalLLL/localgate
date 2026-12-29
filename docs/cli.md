@@ -197,9 +197,8 @@ localgate keys list --json
 
 ### `localgate keys update`
 
-Changes a key's limits without reissuing it. Takes the key's id from `keys list` and only the
-options you want to change, which are the ones of [`keys create`](#localgate-keys-create)
-without `--name`. To remove a limit, pass `0` to `--max-tokens`, `--quota` or
+Changes a key's name or limits without reissuing it. Takes the key's id from `keys list` and only
+the options you want to change, which are the ones of [`keys create`](#localgate-keys-create). To remove a limit, pass `0` to `--max-tokens`, `--quota` or
 `--max-concurrent`, `any` to `--models`, or `never` to `--expires`.
 
 ```bash

@@ -488,6 +488,15 @@ def test_keys_create_and_update_set_limits(env):
     assert "100,000 tokens/day" in updated.stdout  # untouched
 
 
+def test_keys_update_renames_a_key(env):
+    runner.invoke(app, ["keys", "create", "--name", "old"])
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+
+    assert runner.invoke(app, ["keys", "update", key_id, "--name", "new"]).exit_code == 0
+    assert runner.invoke(app, ["keys", "update", key_id, "--name", ""]).exit_code == 2
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["name"] == "new"
+
+
 def test_keys_update_with_nothing_to_change_says_so(env):
     runner.invoke(app, ["keys", "create", "--name", "x"])
     key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]

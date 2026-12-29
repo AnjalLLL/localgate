@@ -162,3 +162,17 @@ async def test_a_patch_may_still_set_a_past_expiry(client, admin_headers):
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["expired"] is True
+
+
+async def test_a_patch_renames_a_key_and_refuses_a_bad_name(client, admin_headers):
+    key_id, _ = await _key(client, admin_headers, max_tokens=50)
+    url = f"/admin/keys/{key_id}"
+
+    renamed = await client.patch(url, headers=admin_headers, json={"name": "new"})
+    assert renamed.status_code == 200
+    assert (renamed.json()["name"], renamed.json()["max_tokens"]) == ("new", 50)
+
+    for bad in (None, "", "x" * 101):
+        refused = await client.patch(url, headers=admin_headers, json={"name": bad})
+        assert refused.status_code in (400, 422), bad
+    assert (await client.get(url, headers=admin_headers)).json()["name"] == "new"

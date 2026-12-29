@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A key can now be renamed with `PATCH /admin/keys/{id}` or `localgate keys update --name`.
+  The request used to answer 200 and silently keep the old name.
+
 ## [1.5.2] — 2026-12-29
 
 ### Fixed
