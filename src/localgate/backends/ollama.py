@@ -153,6 +153,22 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
     return body
 
 
+def _without_refused_effort(request: dict[str, Any], resp: httpx.Response) -> dict[str, Any] | None:
+    """The request without ``reasoning_effort`` if that is why Ollama refused it, else None.
+
+    Many clients send ``reasoning_effort`` with every request, also to models that can't
+    think. An explicit ``think`` was asked for directly, so its error stays.
+    """
+    if (
+        resp.status_code != 400
+        or request.get("think") is not None
+        or request.get("reasoning_effort") is None
+        or "think" not in resp.text.lower()
+    ):
+        return None
+    return {key: value for key, value in request.items() if key != "reasoning_effort"}
+
+
 def _openai_tool_calls(native: list[dict[str, Any]], start: int = 0) -> list[dict[str, Any]]:
     return [
         {
@@ -229,6 +245,8 @@ class OllamaBackend(OpenAICompatBackend):
         if not self._wants_native(request):
             return await super().chat(request)
         resp = await self._client.post("/api/chat", json=to_native_request(request, stream=False))
+        if retry := _without_refused_effort(request, resp):
+            return await self.chat(retry)
         resp.raise_for_status()
         return from_native_response(resp.json())
 
@@ -246,6 +264,12 @@ class OllamaBackend(OpenAICompatBackend):
             "model": body["model"],
         }
         async with self._client.stream("POST", "/api/chat", json=body) as resp:
+            if resp.status_code == 400:
+                await resp.aread()
+                if retry := _without_refused_effort(request, resp):
+                    async for chunk in self.chat_stream(retry):
+                        yield chunk
+                    return
             await _raise_for_stream_status(resp)
             async for line in resp.aiter_lines():
                 if not line.strip():
