@@ -8,6 +8,7 @@ the key. Everything else — streaming, sampling parameters, error handling — 
 as it does against OpenAI.
 """
 
+import json
 import os
 
 from openai import OpenAI
@@ -65,6 +66,48 @@ def memory_across_requests() -> None:
     print("Recalled:", recalled.choices[0].message.content)
 
 
+def get_weather(city: str) -> str:
+    return f"It is 21 degrees and sunny in {city}."
+
+
+def tool_calling() -> None:
+    """Needs a model that supports tools, for example qwen3:4b on Ollama."""
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "Get the current weather for a city.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                    "required": ["city"],
+                },
+            },
+        }
+    ]
+    messages = [{"role": "user", "content": "What is the weather in Lisbon right now?"}]
+    reply = client.chat.completions.create(model=MODEL, messages=messages, tools=tools)
+    message = reply.choices[0].message
+
+    # The model decides whether to use a tool, so a plain answer is a normal outcome.
+    if not message.tool_calls:
+        print("Answered without the tool:", message.content)
+        return
+
+    messages.append(message)
+    for call in message.tool_calls:
+        arguments = json.loads(call.function.arguments)
+        print(f"Tool call: {call.function.name}({arguments})")
+        # The id tells the model which of its calls this result belongs to.
+        messages.append(
+            {"role": "tool", "tool_call_id": call.id, "content": get_weather(**arguments)}
+        )
+
+    final = client.chat.completions.create(model=MODEL, messages=messages, tools=tools)
+    print("Answer:", final.choices[0].message.content)
+
+
 if __name__ == "__main__":
     print("--- basic chat")
     basic_chat()
@@ -72,3 +115,5 @@ if __name__ == "__main__":
     streaming()
     print("\n--- memory across calls")
     memory_across_requests()
+    print("\n--- tool calling")
+    tool_calling()
