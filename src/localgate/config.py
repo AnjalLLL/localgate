@@ -18,12 +18,17 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    EnvSettingsSource,
+    NoDecode,
+    SettingsConfigDict,
+)
 
 from localgate import paths
 
@@ -80,22 +85,40 @@ def env_file_chain() -> tuple[Path, ...]:
     return (paths.user_env_file(), Path(PROJECT_ENV_FILE))
 
 
+def configured_database_url() -> tuple[str, str] | None:
+    """The configured ``LOCALGATE_DATABASE_URL`` and where it was set, or None.
+
+    Same order as every other setting: env var > ``./.env`` > the per-user file.
+    A blank value counts as not set.
+    """
+    key = "localgate_database_url"
+    if url := EnvSettingsSource(Settings).env_vars.get(key):
+        return url, "LOCALGATE_DATABASE_URL env var"
+    for path in reversed(env_file_chain()):
+        if url := DotEnvSettingsSource(Settings, env_file=path).env_vars.get(key):
+            return url, f"LOCALGATE_DATABASE_URL in {path.resolve()}"
+    return None
+
+
 def load_settings(**overrides: Any) -> Settings:
     """Build :class:`Settings` from the env-file chain resolved *now*.
 
     The default ``database_url`` is resolved here so that it points at
     ``data_dir()/localgate.db`` rather than the CWD — a user who runs
     ``localgate`` from different directories should always get the same database.
-    The per-user data directory is only used when no explicit
-    ``LOCALGATE_DATABASE_URL`` is set (env vars still win via pydantic-settings).
+    The per-user data directory is only used when ``LOCALGATE_DATABASE_URL`` is set
+    neither in the environment nor in an env file.
     """
-    # Inject the data_dir default when no explicit URL override is given and the env
-    # doesn't override it. We do this before constructing Settings so there is only
+    # Inject the data_dir default when no explicit URL override is given and neither the
+    # environment nor an env file sets one. We do this before constructing Settings so there is only
     # one parse pass — not two — and so the production validator on admin_key fires
     # exactly once.
-    if "database_url" not in overrides and not os.environ.get("LOCALGATE_DATABASE_URL"):
-        default_db = paths.ensure_data_dir() / "localgate.db"
-        overrides = {**overrides, "database_url": f"sqlite+aiosqlite:///{default_db}"}
+    if "database_url" not in overrides:
+        if configured := configured_database_url():
+            url = configured[0]
+        else:
+            url = f"sqlite+aiosqlite:///{paths.ensure_data_dir() / 'localgate.db'}"
+        overrides = {**overrides, "database_url": url}
     # `_env_file` is pydantic-settings' documented per-instantiation override; it
     # isn't in the generated __init__ signature, hence the ignore.
     return Settings(_env_file=env_file_chain(), **overrides)  # type: ignore[call-arg]

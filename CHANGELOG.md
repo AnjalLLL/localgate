@@ -29,6 +29,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   unreachable) instead of checking `LOCALGATE_BACKEND_URL`.
 - `avg_latency_ms` in `/v1/usage` and `/admin/usage` was too low. Embeddings now record how long
   they took, and replies from the cache no longer count as 0 ms in the average.
+- `LOCALGATE_DATABASE_URL` in `./.env` or the per-user `localgate.env` now takes effect. It was
+  ignored without a message, and localgate used the SQLite file in its data directory. **If one of
+  your env files has this line, localgate uses that database after the update**, and your keys and
+  history stay in the old one. That includes a `.env` copied from `.env.example`, which used to set
+  `./localgate.db`. Remove the line to stay on the default database. `localgate doctor` shows the
+  database in use and names the file its URL came from.
 
 ## [1.5.0] — 2026-12-28
 
