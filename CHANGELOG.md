@@ -12,6 +12,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
 - `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the
   model is no longer offered tools the client explicitly ruled out.
+- `/admin/export` summaries now include `api_key_id` and `created_at`, so summaries
+  from different keys that share a `session_id` can be told apart.
 
 ## [1.5.1] — 2026-12-29
 

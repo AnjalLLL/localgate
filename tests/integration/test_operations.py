@@ -498,6 +498,31 @@ async def test_export_includes_each_keys_limits(client, admin_headers, db_sessio
     assert "key_ciphertext" not in exported and row.key_ciphertext not in resp.text
 
 
+async def test_export_summaries_include_key_id_and_created_at(
+    client, admin_headers, auth_headers, api_key, app
+):
+    app.state.settings.summarize_after_messages = 6
+    other = (
+        await client.post("/admin/keys", headers=admin_headers, json={"name": "other-key"})
+    ).json()
+    other_headers = {"Authorization": f"Bearer {other['api_key']}"}
+
+    for headers in (auth_headers, other_headers):
+        for _ in range(3):
+            resp = await client.post(
+                "/v1/chat/completions",
+                headers={**headers, "X-Session-Id": "shared-session"},
+                json={"model": "fake-model", "messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert resp.status_code == 200, resp.text
+
+    summaries = (await client.get("/admin/export", headers=admin_headers)).json()["summaries"]
+
+    assert len(summaries) == 2
+    assert {summary["api_key_id"] for summary in summaries} == {api_key[0], other["id"]}
+    assert all(summary["created_at"] for summary in summaries)
+
+
 async def test_export_requires_admin(client):
     assert (await client.get("/admin/export")).status_code == 401
 
