@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Preserve `reasoning` when caching streamed chat replies and include it in `delta` when
+  replaying cached replies as streams.
 - `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
   text, and unsupported formats are rejected with a 400 `unsupported_format` error.
 - `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the

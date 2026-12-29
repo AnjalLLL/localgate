@@ -338,3 +338,106 @@ async def test_a_cached_stream_keeps_the_finish_reason_of_the_original(
     whole = await client.post("/v1/chat/completions", headers=auth_headers, json=body)
     assert whole.json()["choices"][0]["finish_reason"] == cached
     assert stream_calls == 1
+
+
+async def test_cached_stream_preserves_reasoning_for_streamed_and_non_streamed_replies(
+    client, auth_headers, app
+):
+    app.state.settings.memory_enabled = False
+    app.state.settings.cache_enabled = True
+    stream_calls = 0
+
+    async def fake_stream(_payload):
+        nonlocal stream_calls
+        stream_calls += 1
+        yield {"choices": [{"index": 0, "delta": {"reasoning": "Step 1. "}, "finish_reason": None}]}
+        yield {"choices": [{"index": 0, "delta": {"reasoning": "Step 2."}, "finish_reason": None}]}
+        yield {"choices": [{"index": 0, "delta": {"content": "42"}, "finish_reason": None}]}
+        yield {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+    app.state.backend.chat_stream = fake_stream
+    body = {"model": "fake-model", "messages": [{"role": "user", "content": "think streamed"}]}
+
+    first = await client.post(
+        "/v1/chat/completions", headers=auth_headers, json={**body, "stream": True}
+    )
+    assert first.status_code == 200
+
+    replayed = await client.post(
+        "/v1/chat/completions", headers=auth_headers, json={**body, "stream": True}
+    )
+    assert replayed.status_code == 200
+    frames = [
+        json.loads(line[6:])
+        for line in replayed.text.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+    assert frames[0]["choices"][0]["delta"] == {
+        "role": "assistant",
+        "reasoning": "Step 1. Step 2.",
+        "content": "42",
+    }
+
+    whole = await client.post("/v1/chat/completions", headers=auth_headers, json=body)
+    assert whole.json()["choices"][0]["message"] == {
+        "role": "assistant",
+        "content": "42",
+        "reasoning": "Step 1. Step 2.",
+    }
+    assert stream_calls == 1
+
+
+async def test_cached_non_streamed_reasoning_and_no_empty_field_when_absent(
+    client, auth_headers, app
+):
+    app.state.settings.memory_enabled = False
+    app.state.settings.cache_enabled = True
+    chat_calls = 0
+
+    async def fake_chat(payload):
+        nonlocal chat_calls
+        chat_calls += 1
+        user_msg = payload["messages"][-1]["content"]
+        message = {"role": "assistant", "content": f"Answer: {user_msg}"}
+        if user_msg == "with reasoning":
+            message["reasoning"] = "Let me check."
+        return {
+            "id": f"chatcmpl-{chat_calls}",
+            "object": "chat.completion",
+            "created": 1,
+            "model": payload["model"],
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        }
+
+    app.state.backend.chat = fake_chat
+
+    with_body = {"model": "fake-model", "messages": [{"role": "user", "content": "with reasoning"}]}
+    resp = await client.post("/v1/chat/completions", headers=auth_headers, json=with_body)
+    assert resp.status_code == 200
+    replayed = await client.post(
+        "/v1/chat/completions", headers=auth_headers, json={**with_body, "stream": True}
+    )
+    frames = [
+        json.loads(line[6:])
+        for line in replayed.text.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+    assert frames[0]["choices"][0]["delta"] == {
+        "role": "assistant",
+        "reasoning": "Let me check.",
+        "content": "Answer: with reasoning",
+    }
+
+    plain_body = {"model": "fake-model", "messages": [{"role": "user", "content": "plain"}]}
+    await client.post("/v1/chat/completions", headers=auth_headers, json=plain_body)
+    plain_stream = await client.post(
+        "/v1/chat/completions", headers=auth_headers, json={**plain_body, "stream": True}
+    )
+    plain_frames = [
+        json.loads(line[6:])
+        for line in plain_stream.text.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+    assert "reasoning" not in plain_frames[0]["choices"][0]["delta"]
+    assert chat_calls == 2

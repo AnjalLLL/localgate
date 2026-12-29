@@ -364,6 +364,7 @@ def _stream_and_record(
                     reply.prompt_tokens,
                     reply.completion_tokens,
                     reply.finish_reason,
+                    reasoning=reply.reasoning,
                 ),
             )
         await _record_turn(
@@ -413,6 +414,8 @@ class StreamedReply:
     saw_tool_calls: bool
     #: As the backend sent it, or None if it never did.
     finish_reason: str | None
+    #: Concatenated ``delta.reasoning`` chunks when the model emitted thinking.
+    reasoning: str = ""
 
 
 async def relay_stream(
@@ -437,6 +440,7 @@ async def relay_stream(
     and still bills the tokens produced so far.
     """
     assistant_text = ""
+    reasoning_parts: list[str] = []
     saw_tool_calls = False
     finish_reason: str | None = None
     finished = False
@@ -459,8 +463,12 @@ async def relay_stream(
                         choice = (chunk.get("choices") or [{}])[0]
                         finish_reason = choice.get("finish_reason") or finish_reason
                         delta = choice.get("delta")
-                        if isinstance(delta, dict) and delta.get("tool_calls"):
-                            saw_tool_calls = True
+                        if isinstance(delta, dict):
+                            if delta.get("tool_calls"):
+                                saw_tool_calls = True
+                            piece = delta.get("reasoning")
+                            if isinstance(piece, str) and piece:
+                                reasoning_parts.append(piece)
                         if isinstance(chunk.get("usage"), dict):
                             counts = chunk
                         relayed = render(chunk)
@@ -470,7 +478,7 @@ async def relay_stream(
                 except FAILOVER_ERRORS:
                     # Unreachable before the first token: another backend can still
                     # take the whole request. After it, the reply is half-sent.
-                    if assistant_text or current + 1 >= len(targets):
+                    if assistant_text or reasoning_parts or current + 1 >= len(targets):
                         raise
                     lease.release()
                     current += 1
@@ -514,6 +522,7 @@ async def relay_stream(
                             complete=False,
                             saw_tool_calls=saw_tool_calls,
                             finish_reason=finish_reason,
+                            reasoning="".join(reasoning_parts),
                         )
                     )
                 )
@@ -529,6 +538,7 @@ async def relay_stream(
             complete=True,
             saw_tool_calls=saw_tool_calls,
             finish_reason=finish_reason,
+            reasoning="".join(reasoning_parts),
         )
     )
 
@@ -653,8 +663,12 @@ def _synthesize_response(
     prompt_tokens: int,
     completion_tokens: int,
     finish_reason: str | None,
+    reasoning: str = "",
 ) -> dict[str, Any]:
     """Rebuild a non-streamed body from a stream we just relayed, so it can be cached."""
+    message: dict[str, Any] = {"role": "assistant", "content": content}
+    if reasoning:
+        message["reasoning"] = reasoning
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -663,7 +677,7 @@ def _synthesize_response(
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": content},
+                "message": message,
                 "finish_reason": finish_reason or "stop",
             }
         ],
@@ -692,10 +706,13 @@ def _replay_cached(
     choice = (response.get("choices") or [{}])[0]
     message = choice.get("message") or {}
     content = message.get("content")
+    reasoning = message.get("reasoning")
     tool_calls = message.get("tool_calls") or []
     finish_reason = choice.get("finish_reason") or ("tool_calls" if tool_calls else "stop")
 
     delta: dict[str, Any] = {"role": "assistant"}
+    if isinstance(reasoning, str) and reasoning:
+        delta["reasoning"] = reasoning
     if content is not None:
         delta["content"] = content
     if tool_calls:
