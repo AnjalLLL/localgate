@@ -11,8 +11,10 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import get_session, require_admin, require_api_key
+from localgate.core.errors import NotFoundError
 from localgate.core.key_policy import policy_dict, tokens_this_period
 from localgate.db.models import APIKey
+from localgate.db.repositories.keys import APIKeyRepository
 from localgate.db.repositories.usage import UsageRepository
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_admin)])
@@ -52,4 +54,12 @@ async def usage_overview(
 
 @router.get("/usage/{api_key_id}")
 async def usage_for_key(api_key_id: str, session: AsyncSession = Depends(get_session)) -> dict:
+    key = await APIKeyRepository(session).get(api_key_id)
+
+    if key is None:
+        raise NotFoundError(
+            f"No API key with id {api_key_id!r}.",
+            code="key_not_found",
+        )
+
     return await UsageRepository(session).summary_for_key(api_key_id)

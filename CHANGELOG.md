@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Return a 404 `key_not_found` error when requesting usage for an unknown API key.
 - Preserve Ollama native thinking controls and the provider-supplied `reasoning` field in
   normal and streaming chat responses, separately from answer content. Map OpenAI
   reasoning-effort aliases `minimal` to `low` and `xhigh` / `ultra` to `max`.

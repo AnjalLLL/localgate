@@ -88,6 +88,7 @@ async def test_revoking_a_key_keeps_its_usage_history(client, admin_headers, api
 async def test_unknown_key_id_returns_404(client, admin_headers):
     for method, path, kwargs in (
         ("get", "/admin/keys/does-not-exist", {}),
+        ("get", "/admin/usage/does-not-exist", {}),
         ("patch", "/admin/keys/does-not-exist", {"json": {"name": "renamed"}}),
         ("delete", "/admin/keys/does-not-exist", {}),
         ("post", "/admin/keys/does-not-exist/reveal", {}),
