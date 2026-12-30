@@ -210,7 +210,8 @@ def serve(
         1,
         help=(
             "Worker processes. Note that rate limits and the prompt cache are "
-            "per-process, so N workers means N independent limiters."
+            "per-process unless LOCALGATE_REDIS_URL is set, so N workers means "
+            "N independent limiters."
         ),
     ),
     proxy_headers: bool = typer.Option(

@@ -128,8 +128,8 @@ async def chat_completions(
 
     # Cache entries are tenant-scoped even when two keys submit identical prompts.
     key = cache_key({"_localgate_api_key_id": api_key.id, **payload})
-    if settings.cache_enabled:
-        hit = cache.get(key)
+    if _uses_cache(settings, store):
+        hit = await cache.get(key)
         if hit is not None:
             metrics.cache_events_total.labels(outcome="hit").inc()
             logger.info("cache_hit", model=model, session_id=session_id)
@@ -211,8 +211,8 @@ async def chat_completions(
     latency_ms = int((time.perf_counter() - started) * 1000)
     assistant_text = _assistant_text(response)
 
-    if settings.cache_enabled:
-        cache.set(key, response)
+    if _uses_cache(settings, store):
+        await cache.set(key, response)
 
     await _record_turn(
         session_factory=session_factory,
@@ -355,8 +355,13 @@ def _stream_and_record(
     include_usage = wants_stream_usage(payload)
 
     async def record(reply: StreamedReply) -> None:
-        if settings.cache_enabled and reply.complete and reply.text and not reply.saw_tool_calls:
-            cache.set(
+        if (
+            _uses_cache(settings, store_conversations)
+            and reply.complete
+            and reply.text
+            and not reply.saw_tool_calls
+        ):
+            await cache.set(
                 key,
                 _synthesize_response(
                     reply.text,
@@ -695,6 +700,11 @@ def _synthesize_response(
             "total_tokens": prompt_tokens + completion_tokens,
         },
     }
+
+
+def _uses_cache(settings: Settings, store_conversations: bool) -> bool:
+    """A key that stores no conversations leaves no reply in Redis either."""
+    return settings.cache_enabled and (store_conversations or not settings.redis_url)
 
 
 def _replay_cached(

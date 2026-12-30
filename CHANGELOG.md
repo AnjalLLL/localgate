@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- With `LOCALGATE_REDIS_URL` set, the prompt cache is in Redis too, so all workers share it and
+  it survives a restart. Replies are stored there as plain text until they expire, except for
+  keys whose conversations aren't stored. If Redis is down, the cache is skipped.
+
 ## [1.6.0] — 2026-12-30
 
 ### Added

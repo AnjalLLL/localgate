@@ -100,6 +100,14 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +133,9 @@ jobs:
         env:
           LOCALGATE_TEST_POSTGRES_URL: ${{ env.LOCALGATE_DATABASE_URL }}
         run: uv run pytest -q tests/integration/test_daily_totals.py
+
+      - name: Limits and prompt cache shared through Redis
+        run: uv run pytest -q tests/integration/test_shared_limits.py tests/integration/test_shared_cache.py
 
   docker:
     runs-on: ubuntu-latest

@@ -43,7 +43,7 @@ docker run -p 8000:8000 --env-file .env ghcr.io/anjallll/localgate:latest
 localgate serve --workers 4
 ```
 
-Two things live in process memory and do **not** coordinate across workers:
+Two things live in process memory and do **not** coordinate across workers by default:
 
 - **Rate limits.** Each worker keeps its own counters, so a key limited to 60/min can
   actually make 60 × N requests per minute across N workers.
@@ -55,9 +55,8 @@ single process on a single machine. **If precise per-key limits matter to you, r
 worker** (a gateway is I/O-bound on the inference backend anyway, so this costs less than
 you'd think), or put the limiting in front of localgate at your reverse proxy.
 
-Both sit behind small interfaces — `allow(key_id, limit) -> bool` and the cache's
-`get`/`set` — that a Redis-backed implementation would satisfy without touching any code
-above them. That is the shape of the fix if you need it.
+Or set `LOCALGATE_REDIS_URL`, which moves both into Redis, where all workers share them. See
+[Configuration](configuration.md#prompt-cache) for what the cache stores there.
 
 ## Reverse proxy
 
