@@ -10,9 +10,9 @@ localgate keys create --name my-app
 
 | File | What it shows | How to run |
 | --- | --- | --- |
-| `curl_examples.sh` | Calls every localgate endpoint from the shell using `curl`. | `export LOCALGATE_API_KEY=lg_... && export LOCALGATE_ADMIN_KEY=... && ./examples/curl_examples.sh` |
+| `curl_examples.sh` | Calls the main localgate endpoints from the shell using `curl`. | `export LOCALGATE_API_KEY=lg_... && export LOCALGATE_ADMIN_KEY=... && ./examples/curl_examples.sh` |
 | `openai_sdk_example.py` | Uses localgate with the official OpenAI Python SDK: chat, streaming, memory and tool calling. Tool calling needs a model that supports it, for example `qwen3:4b`. | `pip install openai && export LOCALGATE_API_KEY=lg_... && python examples/openai_sdk_example.py` |
-| `openai_sdk_example.mjs` | Uses localgate with the official OpenAI Node.js SDK. | `npm install openai && export LOCALGATE_API_KEY=lg_... && node examples/openai_sdk_example.mjs` |
+| `openai_sdk_example.mjs` | Uses localgate with the official OpenAI Node.js SDK: chat, streaming, memory and tool calling. Tool calling needs a model that supports it, for example `qwen3:4b`. | `npm install openai && export LOCALGATE_API_KEY=lg_... && node examples/openai_sdk_example.mjs` |
 | `langchain_example.py` | Uses localgate with LangChain's OpenAI-compatible chat and embedding APIs. | `pip install langchain-openai && export LOCALGATE_API_KEY=lg_... && python examples/langchain_example.py` |
 | `docker-compose.postgres.yml` | Runs localgate with PostgreSQL pointing at Ollama on the host. | `docker compose -f examples/docker-compose.postgres.yml up` |
 

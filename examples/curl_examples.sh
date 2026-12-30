@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every localgate endpoint, from the shell.
+# The main localgate endpoints, from the shell.
 #
 #   export LOCALGATE_API_KEY=lg_...      # from: localgate keys create --name my-app
 #   export LOCALGATE_ADMIN_KEY=...       # from: your .env
@@ -26,6 +26,11 @@ curl -sN "$BASE/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Count to 5\"}],\"stream\":true}"
 
+echo; echo "### Completions (legacy text completion, translated to chat)"
+curl -s "$BASE/v1/completions" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"model\":\"$MODEL\",\"prompt\":\"Once upon a time\"}"
+
 echo; echo "### Chat with memory — teach it something..."
 curl -s "$BASE/v1/chat/completions" \
   -H "Authorization: Bearer $KEY" -H "X-Session-ID: curl-demo" \
@@ -41,6 +46,12 @@ curl -s "$BASE/v1/chat/completions" \
 echo; echo "### The stored conversation, its rolling summary, and its memory chunks"
 curl -s "$BASE/v1/conversations/curl-demo" -H "Authorization: Bearer $KEY" | python3 -m json.tool
 
+echo; echo "### Your conversations, most recently active first"
+curl -s "$BASE/v1/conversations" -H "Authorization: Bearer $KEY" | python3 -m json.tool
+
+echo; echo "### Delete the curl-demo conversation"
+curl -s -X DELETE "$BASE/v1/conversations/curl-demo" -H "Authorization: Bearer $KEY" | python3 -m json.tool
+
 echo; echo "### Models the gateway can serve (backend's models + your aliases)"
 curl -s "$BASE/v1/models" -H "Authorization: Bearer $KEY" | python3 -m json.tool
 
@@ -49,6 +60,9 @@ curl -s "$BASE/v1/embeddings" \
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"input": "hello world"}' | head -c 200; echo "..."
 
+echo; echo "### Your own key: usage and limits (no admin key needed)"
+curl -s "$BASE/v1/usage" -H "Authorization: Bearer $KEY" | python3 -m json.tool
+
 echo; echo "### Admin: create a key (the raw key is shown exactly once)"
 curl -s -X POST "$BASE/admin/keys" \
   -H "X-Admin-Key: $ADMIN" -H "Content-Type: application/json" \
@@ -56,6 +70,9 @@ curl -s -X POST "$BASE/admin/keys" \
 
 echo; echo "### Admin: usage — totals, per key, per model, daily"
 curl -s "$BASE/admin/usage" -H "X-Admin-Key: $ADMIN" | python3 -m json.tool
+
+echo; echo "### Admin: recent actions (newest first)"
+curl -s "$BASE/admin/audit?limit=5" -H "X-Admin-Key: $ADMIN" | python3 -m json.tool
 
 echo; echo "### Admin: export everything (no lock-in)"
 curl -s "$BASE/admin/export" -H "X-Admin-Key: $ADMIN" | head -c 200; echo "..."

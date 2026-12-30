@@ -91,7 +91,7 @@ async def test_key_rename_rejects_null_empty_and_overlong_names(client, admin_he
     assert null_resp.status_code == 400
     assert null_resp.json()["error"]["code"] == "invalid_name"
 
-    for bad_name in ("", "x" * 101):
+    for bad_name in ("", "   ", "x" * 101):
         resp = await client.patch(
             f"/admin/keys/{key_id}", headers=admin_headers, json={"name": bad_name}
         )
@@ -99,6 +99,15 @@ async def test_key_rename_rejects_null_empty_and_overlong_names(client, admin_he
 
     fetched = (await client.get(f"/admin/keys/{key_id}", headers=admin_headers)).json()
     assert fetched["name"] == "test-key"
+
+
+async def test_key_create_rejects_name_of_only_spaces_and_keeps_inner_spaces(client, admin_headers):
+    bad = await client.post("/admin/keys", headers=admin_headers, json={"name": "   "})
+    assert bad.status_code == 422
+
+    good = await client.post("/admin/keys", headers=admin_headers, json={"name": "my app"})
+    assert good.status_code == 201
+    assert good.json()["name"] == "my app"
 
 
 async def test_revoked_key_cannot_authenticate(client, admin_headers, api_key):

@@ -14,6 +14,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
   (1 to 100 characters, non-null) and record the change in the audit log.
 - `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
   result back.
+- `examples/openai_sdk_example.mjs` now shows tool calling too: offer a tool, run it, and send
+  the result back with the same `tool_call_id`.
+- The API reference now documents `GET /v1/usage` and `GET /admin/audit`.
+
+### Changed
+
+- CLI hints now show `localgate login --url <url>` without `--api-key <key>`, since
+  `login` asks for the key. The README examples are updated to match.
+
+### Fixed
+
+- API key names made only of spaces are now refused when a key is created or renamed
+  (`POST /admin/keys`, `PATCH /admin/keys/{id}`, `localgate keys create` and
+  `localgate keys update`), the same way as an empty name. Names with spaces inside
+  like `my app` still work.
 
 ## [1.5.2] — 2026-12-29
 

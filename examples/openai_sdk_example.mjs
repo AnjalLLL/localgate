@@ -53,9 +53,57 @@ async function memoryAcrossRequests() {
   console.log("Recalled:", recalled.choices[0].message.content);
 }
 
+function getWeather(city) {
+  return `It is 21 degrees and sunny in ${city}.`;
+}
+
+async function toolCalling() {
+  // Needs a model that supports tools, for example qwen3:4b on Ollama.
+  const tools = [
+    {
+      type: "function",
+      function: {
+        name: "get_weather",
+        description: "Get the current weather for a city.",
+        parameters: {
+          type: "object",
+          properties: {city: {type: "string"}},
+          required: ["city"],
+        },
+      },
+    },
+  ];
+  const messages = [{role: "user", content: "What is the weather in Lisbon right now?"}];
+  const reply = await client.chat.completions.create({model, messages, tools});
+  const message = reply.choices[0].message;
+
+  // The model decides whether to use a tool, so a plain answer is a normal outcome.
+  if (!message.tool_calls || message.tool_calls.length === 0) {
+    console.log("Answered without the tool:", message.content);
+    return;
+  }
+
+  messages.push(message);
+  for (const call of message.tool_calls) {
+    const args = JSON.parse(call.function.arguments || "{}");
+    console.log(`Tool call: ${call.function.name}(${JSON.stringify(args)})`);
+    // The id tells the model which of its calls this result belongs to.
+    messages.push({
+      role: "tool",
+      tool_call_id: call.id,
+      content: getWeather(args.city),
+    });
+  }
+
+  const final = await client.chat.completions.create({model, messages, tools});
+  console.log("Answer:", final.choices[0].message.content);
+}
+
 console.log("--- basic chat");
 await basicChat();
 console.log("\n--- streaming");
 await streaming();
 console.log("\n--- memory across calls");
 await memoryAcrossRequests();
+console.log("\n--- tool calling");
+await toolCalling();
