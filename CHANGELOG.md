@@ -14,6 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   (1 to 100 characters, non-null) and record the change in the audit log.
 - `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
   result back.
+- `examples/openai_sdk_example.mjs` now shows tool calling too: offer a tool, run it, and send
+  the result back with the same `tool_call_id`.
 
 ## [1.5.2] — 2026-12-29
 
