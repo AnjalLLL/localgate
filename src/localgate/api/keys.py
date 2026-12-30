@@ -62,6 +62,13 @@ class CreateKeyRequest(KeyLimits):
     name: str = Field(..., min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
 
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name must contain more than spaces")
+        return value
+
     @field_validator("expires_at")
     @classmethod
     def _expiry_in_the_future(cls, value: datetime | None) -> datetime | None:
@@ -76,6 +83,13 @@ class UpdateKeyRequest(KeyLimits):
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("name must contain more than spaces")
+        return value
 
 
 class KeyResponse(BaseModel):

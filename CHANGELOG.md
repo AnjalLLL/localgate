@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- API key names made only of spaces are now refused when a key is created or renamed
+  (`POST /admin/keys`, `PATCH /admin/keys/{id}`, `localgate keys create` and
+  `localgate keys update`), the same way as an empty name. Names with spaces inside
+  like `my app` still work.
+
 ### Added
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`

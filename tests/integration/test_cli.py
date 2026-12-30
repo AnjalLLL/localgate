@@ -386,6 +386,7 @@ def test_users_create_rejects_a_short_password(env):
     ("option", "value"),
     [
         ("--name", ""),
+        ("--name", "   "),
         ("--name", "x" * 101),
         *[
             (option, value)
@@ -407,6 +408,7 @@ def test_keys_create_rejects_invalid_limits_and_name(env, option, value):
     ("option", "value"),
     [
         ("--name", ""),
+        ("--name", "   "),
         ("--name", "x" * 101),
         ("--rate-limit", "0"),
         *[
@@ -860,3 +862,14 @@ def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeyp
     from_file = runner.invoke(app, ["doctor"])
     assert "sqlite+aiosqlite:///./other.db" in from_file.stdout
     assert f"LOCALGATE_DATABASE_URL in {(tmp_path / '.env').resolve()}" in from_file.stdout
+
+
+def test_keys_create_and_update_allow_names_with_spaces_inside(env):
+    created = runner.invoke(app, ["keys", "create", "--name", "my app"])
+    assert created.exit_code == 0, created.output
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+    updated = runner.invoke(app, ["keys", "update", key_id, "--name", "my other app"])
+    assert updated.exit_code == 0, updated.output
+    assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["name"] == (
+        "my other app"
+    )

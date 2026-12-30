@@ -2041,7 +2041,7 @@ def keys_create(
     ),
 ) -> None:
     """Create an API key and print it."""
-    if not 1 <= len(name) <= 100:
+    if not name.strip() or not 1 <= len(name) <= 100:
         raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     limit = rate_limit or settings.default_rate_limit_per_min
@@ -2192,7 +2192,7 @@ def keys_update(
     ),
 ) -> None:
     """Change a key's name, rate limit, or other limits without reissuing it."""
-    if name is not None and not 1 <= len(name) <= 100:
+    if name is not None and (not name.strip() or not 1 <= len(name) <= 100):
         raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     columns = _limit_columns(
