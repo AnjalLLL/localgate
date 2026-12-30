@@ -29,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   (`POST /admin/keys`, `PATCH /admin/keys/{id}`, `localgate keys create` and
   `localgate keys update`), the same way as an empty name. Names with spaces inside
   like `my app` still work.
+- Release the simulated slow tool after the timeout test instead of waiting ten seconds
+  during teardown.
 
 ## [1.5.2] — 2026-12-29
 
