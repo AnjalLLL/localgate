@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+
 ## [1.6.0] — 2026-12-30
 
 ### Added
