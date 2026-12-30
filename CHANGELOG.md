@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `localgate serve --port` and `localgate service install --port` accept only 1 to 65535,
+  and `localgate audit --limit` accepts only 1 or more. Other values exit with code 2
+  before anything starts.
+
 ### Added
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`

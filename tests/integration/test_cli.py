@@ -860,3 +860,18 @@ def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeyp
     from_file = runner.invoke(app, ["doctor"])
     assert "sqlite+aiosqlite:///./other.db" in from_file.stdout
     assert f"LOCALGATE_DATABASE_URL in {(tmp_path / '.env').resolve()}" in from_file.stdout
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "99999"])
+def test_serve_and_service_install_reject_impossible_ports(env, port):
+    for args in (["serve", "--port", port], ["service", "install", "--port", port]):
+        result = runner.invoke(app, args, env={"COLUMNS": "200"})
+        assert result.exit_code == 2, result.output
+        assert "--port" in unstyle(result.output + result.stderr)
+
+
+@pytest.mark.parametrize("limit", ["0", "-1"])
+def test_audit_rejects_non_positive_limit(env, limit):
+    result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    assert "--limit" in unstyle(result.output + result.stderr)

@@ -204,7 +204,9 @@ async def _with_session(settings: Settings, fn: Callable[[Any], Awaitable[T]]) -
 @app.command()
 def serve(
     host: str | None = typer.Option(None, help="Interface to bind. Defaults to LOCALGATE_HOST."),
-    port: int | None = typer.Option(None, help="Port to bind. Defaults to LOCALGATE_PORT."),
+    port: int | None = typer.Option(
+        None, min=1, max=65535, help="Port to bind. Defaults to LOCALGATE_PORT."
+    ),
     reload: bool = typer.Option(False, help="Reload on code changes (development only)."),
     workers: int = typer.Option(
         1,
@@ -840,7 +842,7 @@ def service_install(
     ),
     public: bool = typer.Option(False, "--public", help="Also an internet address (see serve)."),
     host: str | None = typer.Option(None, "--host", help="Interface to bind."),
-    port: int | None = typer.Option(None, "--port", help="Port to bind."),
+    port: int | None = typer.Option(None, "--port", min=1, max=65535, help="Port to bind."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be installed."),
 ) -> None:
     """Start `localgate serve` at login and keep it running."""
@@ -913,7 +915,7 @@ def service_logs() -> None:
 
 @app.command()
 def audit(
-    limit: int = typer.Option(30, "--limit", "-n", help="How many recent actions to show."),
+    limit: int = typer.Option(30, "--limit", "-n", min=1, help="How many recent actions to show."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
 ) -> None:
     """Recent admin actions: keys created, changed, revealed or revoked; sign-ins; accounts."""
