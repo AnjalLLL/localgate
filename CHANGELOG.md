@@ -15,6 +15,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
   result back.
 
+### Fixed
+
+- Images sent to Ollama as base64 `data:` URLs now reach the model on the native `/api/chat`
+  path instead of being dropped. An image URL that is not a `data:` URL returns a clear 400
+  error; localgate does not download it.
+
 ## [1.5.2] — 2026-12-29
 
 ### Fixed

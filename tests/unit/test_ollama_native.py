@@ -9,6 +9,75 @@ import pytest
 
 from localgate.backends.ollama import OllamaBackend, from_native_response, to_native_request
 from localgate.backends.openai_compat import OpenAICompatBackend
+from localgate.core.errors import InvalidRequestError
+
+
+def test_to_native_request_passes_one_image_as_base64():
+    request = {
+        "model": "qwen",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "What is in this picture?"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="},
+                    },
+                ],
+            }
+        ],
+    }
+    message = to_native_request(request, stream=False)["messages"][0]
+    assert message["content"] == "What is in this picture?"
+    assert message["images"] == ["iVBORw0KGgo="]
+
+
+def test_to_native_request_passes_several_images_in_order():
+    request = {
+        "model": "qwen",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}},
+                    {"type": "text", "text": "Compare these."},
+                    {"type": "image_url", "image_url": "data:image/jpeg;base64,BBBB"},
+                ],
+            }
+        ],
+    }
+    message = to_native_request(request, stream=False)["messages"][0]
+    assert message["content"] == "Compare these."
+    assert message["images"] == ["AAAA", "BBBB"]
+
+
+def test_to_native_request_text_only_has_no_images():
+    request = {
+        "model": "qwen",
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "Hello"}]}],
+    }
+    message = to_native_request(request, stream=False)["messages"][0]
+    assert message["content"] == "Hello"
+    assert "images" not in message
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com/cat.png", "http://example.com/cat.png", "file:///tmp/cat.png", ""],
+)
+def test_to_native_request_refuses_images_it_cannot_pass_on(url):
+    request = {
+        "model": "qwen",
+        "messages": [
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}]}
+        ],
+    }
+    with pytest.raises(InvalidRequestError) as excinfo:
+        to_native_request(request, stream=False)
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.code == "invalid_image_url"
+    assert "data:" in excinfo.value.message
 
 
 def test_to_native_request_converts_tool_history_and_options():

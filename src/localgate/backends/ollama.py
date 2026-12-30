@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from localgate.backends.openai_compat import OpenAICompatBackend, _raise_for_stream_status
+from localgate.core.errors import InvalidRequestError
 
 #: OpenAI sampling fields and their Ollama ``options`` equivalents. When two map to the
 #: same option, the one listed first wins: ``max_completion_tokens`` replaced ``max_tokens``,
@@ -67,6 +68,32 @@ def _text_content(content: Any) -> str:
     return content or ""
 
 
+def _native_images(content: Any) -> list[str]:
+    """Base64 image parts as Ollama's ``images`` list; refuse anything else.
+
+    The native route only accepts inline base64. Fetching a remote URL here would
+    let a client make the gateway request any address (SSRF).
+    """
+    if not isinstance(content, list):
+        return []
+    images: list[str] = []
+    for part in content:
+        if not isinstance(part, dict) or part.get("type") != "image_url":
+            continue
+        image = part.get("image_url")
+        url = image.get("url") if isinstance(image, dict) else image
+        header, sep, data = url.partition(",") if isinstance(url, str) else ("", "", "")
+        if header.startswith("data:") and ";base64" in header and sep and data:
+            images.append(data)
+            continue
+        raise InvalidRequestError(
+            "Images on Ollama's native chat route must be base64 data: URLs; "
+            "remote image URLs are not downloaded.",
+            code="invalid_image_url",
+        )
+    return images
+
+
 def _native_arguments(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
@@ -95,10 +122,13 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
     messages: list[dict[str, Any]] = []
     call_names: dict[str, str] = {}
     for message in request.get("messages", []):
+        images = _native_images(message.get("content"))
         item: dict[str, Any] = {
             "role": message.get("role", "user"),
             "content": _text_content(message.get("content")),
         }
+        if images:
+            item["images"] = images
         if message.get("tool_calls"):
             native_calls = []
             for call in message["tool_calls"]:
