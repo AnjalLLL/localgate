@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 import pytest
@@ -71,25 +72,30 @@ async def test_execute_tool_call_with_timeout_success(tmp_path: Path, settings: 
 async def test_execute_tool_call_with_timeout_timeout(tmp_path: Path, settings: Settings) -> None:
     """Tool execution that times out should return an error result."""
 
-    def slow_tool(*_args, **_kwargs):
-        """Simulate a slow tool that takes too long."""
-        import time
+    release_worker = Event()
 
-        time.sleep(10)  # Block for 10 seconds
+    def slow_tool(*_args: object, **_kwargs: object) -> Mock:
+        # Stay blocked until the timeout assertion finishes, but bound the wait
+        # so a regression in the timeout implementation cannot hang the suite.
+        release_worker.wait(timeout=5)
         return Mock(is_error=False, content="Should not reach here")
 
-    # Mock execute_tool_call to hang
     with patch(
         "localgate.agent.tool_executor.execute_tool_call",
         side_effect=slow_tool,
     ):
-        result = await execute_tool_call_with_timeout(
-            tmp_path, "call_1", "read_file", {"path": "test.txt"}, settings
-        )
+        try:
+            result = await execute_tool_call_with_timeout(
+                tmp_path, "call_1", "read_file", {"path": "test.txt"}, settings
+            )
 
-        assert result.is_error
-        assert "timed out" in result.content.lower()
-        assert "0.1s" in result.content  # Should show the timeout value
+            assert result.is_error
+            assert result.timed_out
+            assert "timed out" in result.content.lower()
+            assert "0.1s" in result.content  # Should show the timeout value
+        finally:
+            # Cancelling the asyncio future does not stop its worker thread.
+            release_worker.set()
 
 
 def test_tool_call_tracker_records_calls() -> None:
