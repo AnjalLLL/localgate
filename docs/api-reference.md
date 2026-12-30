@@ -243,7 +243,9 @@ An invalid or revoked key returns the usual `401` error (`authentication_error`)
 ## `GET /v1/conversations`
 
 The calling key's sessions, most recently active first. Returns up to 50 sessions by
-default. Set `?limit=` to a value from 1 to 500 to change the number of sessions.
+default. Set `?limit=` to a value from 1 to 500 to change the number of sessions;
+use `?offset=` (a nonnegative integer, default 0) to skip earlier sessions. Tied
+activity times are ordered by session ID.
 
 ## `GET /v1/conversations/{session_id}`
 

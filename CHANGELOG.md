@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Conversation lists support offset pagination with a deterministic session-ID tie break.
 - `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
 
 ### Fixed
