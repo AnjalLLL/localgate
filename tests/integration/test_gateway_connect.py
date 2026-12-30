@@ -155,3 +155,11 @@ def test_model_names_match_with_or_without_latest():
     assert gateway_client.match_model("qwen2.5-coder:7b", available) == "qwen2.5-coder:7b"
     assert gateway_client.match_model("llama3:latest", ["llama3"]) == "llama3"
     assert gateway_client.match_model("phi4", available) is None
+
+
+def test_whoami_hint_does_not_tell_people_to_pass_the_key(monkeypatch):
+    monkeypatch.setattr(gateway_client, "read_creds", lambda: None)
+    result = CliRunner().invoke(cli_app, ["whoami"])
+    assert result.exit_code == 1
+    assert "localgate login --url <url>" in result.output
+    assert "--api-key" not in result.output

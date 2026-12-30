@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- CLI hints now show `localgate login --url <url>` without `--api-key <key>`, since
+  `login` asks for the key. The README examples are updated to match.
+
 ### Added
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
