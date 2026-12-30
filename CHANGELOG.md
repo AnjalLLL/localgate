@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
   result back.
 
+### Fixed
+
+- A chat message part whose `text` is `null` now counts as empty text instead of failing
+  the whole request with a 500 error (#197).
+
 ## [1.5.2] — 2026-12-29
 
 ### Fixed

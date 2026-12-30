@@ -70,7 +70,7 @@ def _content_text(message: dict[str, Any]) -> str:
         return content
     if isinstance(content, list):
         return " ".join(
-            part.get("text", "")
+            (part.get("text") or "")
             for part in content
             if isinstance(part, dict) and part.get("type") == "text"
         )
