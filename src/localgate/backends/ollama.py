@@ -60,7 +60,7 @@ def _human_size(num_bytes: object) -> str | None:
 def _text_content(content: Any) -> str:
     if isinstance(content, list):
         return " ".join(
-            part.get("text", "")
+            part.get("text") or ""
             for part in content
             if isinstance(part, dict) and part.get("type") == "text"
         )
