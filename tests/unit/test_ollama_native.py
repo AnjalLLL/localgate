@@ -111,6 +111,24 @@ def test_to_native_request_fills_tool_name_from_matching_call_id():
         ({"max_tokens": 100, "max_completion_tokens": 50}, {"num_predict": 50}),
         ({"frequency_penalty": 0.5}, {"frequency_penalty": 0.5}),
         ({"presence_penalty": -0.5}, {"presence_penalty": -0.5}),
+        (
+            {
+                "top_k": 1,
+                "min_p": 0.1,
+                "repeat_penalty": 1.5,
+                "options": {"num_ctx": 8192},
+            },
+            {"num_ctx": 8192, "top_k": 1, "min_p": 0.1, "repeat_penalty": 1.5},
+        ),
+        (
+            {
+                "top_k": 1,
+                "min_p": 0.1,
+                "repeat_penalty": 1.5,
+                "options": {"top_k": 40, "min_p": 0.05, "repeat_penalty": 1.1},
+            },
+            {"top_k": 40, "min_p": 0.05, "repeat_penalty": 1.1},
+        ),
         ({"max_completion_tokens": 50, "options": {"num_predict": 7}}, {"num_predict": 7}),
         (
             {

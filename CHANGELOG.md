@@ -12,6 +12,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Ollama native chat requests now forward top-level `top_k`, `min_p`, and `repeat_penalty` into `options`, while letting explicit values in `options` take precedence.
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.
 - `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
 
