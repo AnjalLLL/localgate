@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The tool timeout test now waits on a `threading.Event` instead of `time.sleep(10)`,
+  so it no longer leaves a 10-second teardown in the suite.
+
 ### Added
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`

@@ -71,25 +71,30 @@ async def test_execute_tool_call_with_timeout_success(tmp_path: Path, settings: 
 async def test_execute_tool_call_with_timeout_timeout(tmp_path: Path, settings: Settings) -> None:
     """Tool execution that times out should return an error result."""
 
-    def slow_tool(*_args, **_kwargs):
-        """Simulate a slow tool that takes too long."""
-        import time
+    import threading
 
-        time.sleep(10)  # Block for 10 seconds
+    release = threading.Event()
+
+    def slow_tool(*_args, **_kwargs):
+        """Simulate a slow tool that waits until the test has its timeout result."""
+        release.wait(timeout=5)
         return Mock(is_error=False, content="Should not reach here")
 
-    # Mock execute_tool_call to hang
-    with patch(
-        "localgate.agent.tool_executor.execute_tool_call",
-        side_effect=slow_tool,
-    ):
-        result = await execute_tool_call_with_timeout(
-            tmp_path, "call_1", "read_file", {"path": "test.txt"}, settings
-        )
+    # Mock execute_tool_call to hang until released after the timeout result
+    try:
+        with patch(
+            "localgate.agent.tool_executor.execute_tool_call",
+            side_effect=slow_tool,
+        ):
+            result = await execute_tool_call_with_timeout(
+                tmp_path, "call_1", "read_file", {"path": "test.txt"}, settings
+            )
 
-        assert result.is_error
-        assert "timed out" in result.content.lower()
-        assert "0.1s" in result.content  # Should show the timeout value
+            assert result.is_error
+            assert "timed out" in result.content.lower()
+            assert "0.1s" in result.content  # Should show the timeout value
+    finally:
+        release.set()
 
 
 def test_tool_call_tracker_records_calls() -> None:
