@@ -271,6 +271,14 @@ class OllamaBackend(OpenAICompatBackend):
             or request.get("think") is not None
         )
 
+    def validate_request(self, request: dict[str, Any]) -> None:
+        """Refuse remote image URLs on the native route before a stream starts."""
+        if not self._wants_native(request):
+            return
+        for message in request.get("messages", []):
+            if isinstance(message, dict):
+                _native_images(message.get("content"))
+
     async def chat(self, request: dict[str, Any]) -> dict[str, Any]:
         if not self._wants_native(request):
             return await super().chat(request)

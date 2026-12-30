@@ -125,6 +125,10 @@ async def chat_completions(
     await apply_default_num_ctx(
         payload, targets[0].backend, model, settings.default_num_ctx, request.app.state.model_info
     )
+    # Refuse a request a backend cannot serve before a stream starts. Inside the
+    # stream generator it would be too late: the client would already have a 200.
+    for target in targets:
+        target.backend.validate_request(payload)
 
     # Cache entries are tenant-scoped even when two keys submit identical prompts.
     key = cache_key({"_localgate_api_key_id": api_key.id, **payload})

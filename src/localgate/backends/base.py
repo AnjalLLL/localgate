@@ -32,6 +32,16 @@ class InferenceBackend(ABC):
     def chat_stream(self, request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         """Streaming chat completion, yielding OpenAI-shaped delta chunks."""
 
+    def validate_request(self, request: dict[str, Any]) -> None:
+        """Refuse a request the backend cannot serve, before any reply is sent.
+
+        Called by the API before a stream starts, so a bad request gets a normal
+        error response instead of a 200 with an empty stream. Backends that can
+        refuse a request raise :class:`InvalidRequestError` here. The base
+        implementation accepts everything.
+        """
+        return None
+
     @abstractmethod
     async def embed(self, text: str, model: str) -> list[float]:
         """Return an embedding vector for ``text``."""
