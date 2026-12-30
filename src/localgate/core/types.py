@@ -53,7 +53,7 @@ class ChatMessage(BaseModel):
         if isinstance(self.content, str):
             return self.content
         return " ".join(
-            part.get("text", "") for part in self.content if part.get("type") == "text"
+            part.get("text") or "" for part in self.content if part.get("type") == "text"
         ).strip()
 
 
