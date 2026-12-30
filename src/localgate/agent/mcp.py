@@ -247,9 +247,10 @@ class McpServerConnection:
             )
         else:
             http_client = None
-            params = StdioServerParameters(
-                command=self.config.command, args=self.config.args, env=self.config.env
-            )
+            command = self.config.command
+            if command is None:
+                raise ValueError("MCP stdio server config needs command")
+            params = StdioServerParameters(command=command, args=self.config.args, env=self.config.env)
             read_stream, write_stream = await self._stack.enter_async_context(stdio_client(params))
         session = await self._stack.enter_async_context(ClientSession(read_stream, write_stream))
 
