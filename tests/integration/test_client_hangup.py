@@ -24,6 +24,7 @@ ROUTES = [
         "chat",
     ),
     ("/v1/completions", {"model": "m", "prompt": "hi"}, "chat"),
+    ("/v1/responses", {"model": "m", "input": "hi"}, "chat"),
     ("/v1/embeddings", {"model": "m", "input": ["one", "two"]}, "embed_many"),
 ]
 

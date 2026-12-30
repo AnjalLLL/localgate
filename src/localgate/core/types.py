@@ -116,6 +116,19 @@ class CompletionRequest(BaseModel):
         return [self.prompt] if isinstance(self.prompt, str) else _texts(self.prompt)
 
 
+class ResponsesRequest(BaseModel):
+    """Body of ``POST /v1/responses``. Fields not named here are refused by the route,
+    unless they are empty: extras are allowed only so that it can name them."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = None
+    input: str | list[dict[str, Any]]
+    instructions: str | None = None
+    max_output_tokens: int | None = Field(default=None, gt=0)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+
+
 class EmbeddingsRequest(BaseModel):
     """Body of ``POST /v1/embeddings``."""
 

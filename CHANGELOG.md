@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `POST /v1/responses`, a first version of OpenAI's Responses API for text: `input`,
+  `instructions`, `max_output_tokens` and `temperature`. Anything else gives a 400 that names it.
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
   is omitted (`--api-key` still works for scripts).
 - `PATCH /admin/keys/{id}` and `localgate keys update --name` now allow renaming an API key

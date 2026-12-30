@@ -124,6 +124,38 @@ An empty list gives a 400, and so does `"stream": true` with more than one promp
 
 ---
 
+## `POST /v1/responses`
+
+OpenAI's Responses API, for tools that only speak that. localgate turns the request into a chat
+request and the answer back, so the key's limits, failover, the cache, usage and memory
+(`X-Session-ID`) work as for `POST /v1/chat/completions`.
+
+```bash
+curl http://localhost:8000/v1/responses \
+  -H "Authorization: Bearer lg_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model": "llama3", "instructions": "Answer in one sentence.", "input": "Why is the sky blue?"}'
+```
+
+| Field | Notes |
+|---|---|
+| `model` | As for chat, aliases included |
+| `input` | Required. A string, or a list of messages with the role `user`, `assistant`, `system` or `developer`. The content of a message is a string or a list of `input_text` and `output_text` parts, so the `output` of an earlier reply can be sent back as it is |
+| `instructions` | Sent as the first system message |
+| `max_output_tokens` | The key's own `max_tokens` cap still applies |
+| `temperature` | `0` to `2` |
+
+The reply is a `response` object. Its text is in `output[0].content[0].text`, which the OpenAI SDK
+gives as `response.output_text`. If the token limit cut the text off, `status` is `incomplete` and
+`incomplete_details.reason` is `max_output_tokens`.
+
+Only text is supported so far. Any other field, such as `stream`, `tools` or
+`previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
+an image, a file or a tool call in `input`. Fields that are `null`, `false` or empty count as not
+sent. Replies can't be fetched again later, so `"store": true` is refused too.
+
+---
+
 ## `POST /v1/embeddings`
 
 Embeds text with the configured embedding model. Billed against the calling key like any

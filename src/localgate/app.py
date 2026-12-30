@@ -335,6 +335,7 @@ def create_app(
         health,
         keys,
         models,
+        responses,
         share,
         usage,
     )
@@ -344,6 +345,7 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(audio.router)
     app.include_router(completions.router)
+    app.include_router(responses.router)
     app.include_router(embeddings.router)
     app.include_router(models.router)
     app.include_router(conversations.router)
