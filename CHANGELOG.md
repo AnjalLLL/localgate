@@ -10,6 +10,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
   is omitted (`--api-key` still works for scripts).
+- `PATCH /admin/keys/{id}` and `localgate keys update --name` now allow renaming an API key
+  (1 to 100 characters, non-null) and record the change in the audit log.
 - `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
   result back.
 

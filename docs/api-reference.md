@@ -254,14 +254,15 @@ Lists keys. Never includes secret material.
 
 ## `PATCH /admin/keys/{id}`
 
-Changes a key's `rate_limit_per_min` and any of the optional limit fields listed under
-`POST /admin/keys` without reissuing it. Only the fields sent are updated. Setting an
-optional field to `null` clears the limit (or resets `quota_period`, `store_conversations`,
-and `network_access` to their defaults); `rate_limit_per_min` cannot be `null`.
+Changes a key's `name` (1 to 100 characters), `rate_limit_per_min`, and any of the optional limit
+fields listed under `POST /admin/keys` without reissuing it. Only the fields sent are updated.
+Setting an optional field to `null` clears the limit (or resets `quota_period`,
+`store_conversations`, and `network_access` to their defaults); `name` and `rate_limit_per_min`
+cannot be `null`.
 
 ```bash
 curl -X PATCH http://localhost:8000/admin/keys/04e42b62-... \
-  -H "X-Admin-Key: $ADMIN_KEY" -d '{"rate_limit_per_min": 10}'
+  -H "X-Admin-Key: $ADMIN_KEY" -d '{"name": "ci-runner", "rate_limit_per_min": 10}'
 ```
 
 ## `DELETE /admin/keys/{id}`
