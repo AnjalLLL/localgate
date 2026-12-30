@@ -3,11 +3,13 @@ subprocess MCP server (`tests/fixtures/fake_mcp_server.py`) rather than a
 mocked `ClientSession` — this is the actual protocol, not a stand-in for it.
 """
 
+import asyncio
 import socket
 import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -98,6 +100,107 @@ def test_load_mcp_servers_skips_entries_with_both_or_neither(tmp_path):
     )
     servers = load_mcp_servers(path)
     assert servers == [McpServerConfig(name="ok", url="http://x/mcp", headers={"B": "two"})]
+
+
+def test_load_mcp_servers_skips_headers_with_trailing_space_or_line_break(tmp_path, monkeypatch):
+    import json
+
+    import localgate.agent.mcp as mcp_mod
+
+    warnings: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        mcp_mod,
+        "logger",
+        SimpleNamespace(warning=lambda event, **kw: warnings.append((event, kw))),
+    )
+    entries = [
+        {"name": "space", "url": "http://x/mcp", "headers": {"Authorization": "Bearer SECRET-1 "}},
+        {
+            "name": "newline",
+            "url": "http://x/mcp",
+            "headers": {"X-Api-Key": "Bearer SECRET-2" + chr(10)},
+        },
+        {"name": "tab", "url": "http://x/mcp", "headers": {"X-Key": "SECRET-3" + chr(9)}},
+        {"name": "ok", "url": "http://x/mcp", "headers": {"Authorization": "Bearer good"}},
+    ]
+    path = tmp_path / "mcp_servers.json"
+    path.write_text(json.dumps(entries), encoding="utf-8")
+    servers = load_mcp_servers(path)
+    assert servers == [
+        McpServerConfig(name="ok", url="http://x/mcp", headers={"Authorization": "Bearer good"})
+    ]
+    headers = [kw["header"] for _, kw in warnings]
+    assert headers == ["Authorization", "X-Api-Key", "X-Key"]
+    assert all(event == "mcp_server_config_skipped" for event, _ in warnings)
+    assert "SECRET" not in repr(warnings)
+
+
+def test_http_timeout_allows_slow_tools_and_bounds_connect():
+    import localgate.agent.mcp as mcp_mod
+
+    assert mcp_mod._HTTP_TIMEOUT.read == 300.0
+    assert mcp_mod._HTTP_TIMEOUT.connect == 5.0
+    assert mcp_mod._START_TIMEOUT <= 15.0
+
+
+def test_slow_http_start_is_cut_off(monkeypatch):
+    import localgate.agent.mcp as mcp_mod
+
+    monkeypatch.setattr(mcp_mod, "_START_TIMEOUT", 0.5)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(5)
+    listener.settimeout(0.2)
+    port = int(listener.getsockname()[1])
+    held: list[socket.socket] = []
+    stop = threading.Event()
+
+    def accept_and_hold() -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                continue
+            held.append(conn)
+
+    thread = threading.Thread(target=accept_and_hold, daemon=True)
+    thread.start()
+    registry = McpRegistry()
+    errors: list[tuple[str, Exception]] = []
+    try:
+        started = time.time()
+        asyncio.run(
+            registry.connect_all(
+                [McpServerConfig(name="slow", url=f"http://127.0.0.1:{port}/mcp")],
+                on_error=lambda name, exc: errors.append((name, exc)),
+            )
+        )
+        assert [name for name, _ in errors] == ["slow"]
+        assert isinstance(errors[0][1], TimeoutError)
+        assert "slow" in str(errors[0][1])
+        assert time.time() - started < 5
+        assert registry.servers() == []
+    finally:
+        stop.set()
+        listener.close()
+        for conn in held:
+            conn.close()
+        thread.join(timeout=2)
+
+
+async def test_registry_connect_all_stops_on_ctrl_c(monkeypatch):
+    async def cancelled(self):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(McpServerConnection, "connect", cancelled)
+    errors: list[tuple[str, Exception]] = []
+    registry = McpRegistry()
+    with pytest.raises(asyncio.CancelledError):
+        await registry.connect_all(
+            [_config()], on_error=lambda name, exc: errors.append((name, exc))
+        )
+    assert errors == []
+    assert registry.servers() == []
 
 
 # ------------------------------------------------------------ real HTTP server

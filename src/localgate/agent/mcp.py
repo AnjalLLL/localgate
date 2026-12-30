@@ -22,6 +22,7 @@ offering a same-named tool don't collide.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 from contextlib import AsyncExitStack
@@ -29,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx
 
 try:
@@ -45,8 +47,14 @@ from localgate.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# Short connect timeout so an unreachable HTTP server does not hold up startup.
-_HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# MCP's own client default: up to 300s between two pieces of data, so a slow
+# tool that stays silent for a while is not cut off. Connect stays short so an
+# unreachable HTTP server does not hold up startup.
+_HTTP_TIMEOUT = httpx.Timeout(300.0, connect=5.0)
+# Separate short limit around the start handshake (initialize and list_tools),
+# so a server that accepts the connection but never answers cannot hold up
+# `localgate code`.
+_START_TIMEOUT = 10.0
 
 
 def mcp_servers_path() -> Path:
@@ -66,6 +74,25 @@ class McpServerConfig:
     env: dict[str, str] | None = None
     url: str | None = None
     headers: dict[str, str] | None = field(default=None, repr=False)
+
+
+def _bad_header(headers: dict[str, str]) -> str | None:
+    """Return the name of the first header httpx would reject, or None.
+
+    A value with a line break or a trailing space (common after a paste) makes
+    httpx raise `LocalProtocolError` with the value in the message, so such a
+    server is skipped before it can be connected.
+    """
+    for key, value in headers.items():
+        if (
+            "\r" in key
+            or "\n" in key
+            or "\r" in value
+            or "\n" in value
+            or value != value.rstrip(" \t")
+        ):
+            return key
+    return None
 
 
 def load_mcp_servers(path: Path | None = None) -> list[McpServerConfig]:
@@ -118,6 +145,17 @@ def load_mcp_servers(path: Path | None = None) -> list[McpServerConfig]:
                     for k, v in raw_headers.items()
                     if isinstance(k, str) and isinstance(v, str)
                 }
+                bad_header = _bad_header(headers)
+                if bad_header is not None:
+                    # Name the header, never its value: httpx would put the
+                    # value (often a token) into its error message.
+                    logger.warning(
+                        "mcp_server_config_skipped",
+                        server=name,
+                        reason="invalid header",
+                        header=bad_header,
+                    )
+                    continue
             servers.append(McpServerConfig(name=name, url=url, headers=headers))
             continue
         args = entry.get("args")
@@ -208,15 +246,44 @@ class McpServerConnection:
                 streamable_http_client(self.config.url, http_client=http_client)
             )
         else:
+            http_client = None
             params = StdioServerParameters(
                 command=self.config.command, args=self.config.args, env=self.config.env
             )
             read_stream, write_stream = await self._stack.enter_async_context(stdio_client(params))
         session = await self._stack.enter_async_context(ClientSession(read_stream, write_stream))
-        await session.initialize()
+
+        # Bound the start handshake (initialize + list_tools) with a short
+        # watchdog that closes the HTTP client, so a server that accepts the
+        # connection but never answers cannot hold up `localgate code`. The
+        # normal client timeout stays at 300s so slow tools are not cut off.
+        start_expired = asyncio.Event()
+        timer: asyncio.Task[None] | None = None
+        if http_client is not None:
+
+            async def _expire_start() -> None:
+                await asyncio.sleep(_START_TIMEOUT)
+                start_expired.set()
+                await http_client.aclose()
+
+            timer = asyncio.create_task(_expire_start())
+        try:
+            await session.initialize()
+            listed = await session.list_tools()
+        except BaseException:
+            if start_expired.is_set():
+                raise TimeoutError(
+                    f"MCP server {self.config.name!r} did not finish starting within "
+                    f"{_START_TIMEOUT:g} seconds"
+                ) from None
+            raise
+        finally:
+            if timer is not None:
+                timer.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await timer
         self._session = session
 
-        listed = await session.list_tools()
         self.tools = [
             {
                 "type": "function",
@@ -240,6 +307,22 @@ class McpServerConnection:
         await self._stack.aclose()
 
 
+def _is_cancellation(exc: BaseException) -> bool:
+    """True when `exc` is a user interrupt or task cancellation (e.g. Ctrl+C)."""
+    if isinstance(exc, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+        return True
+    try:
+        cancel_cls: type[BaseException] = anyio.get_cancelled_exc_class()
+    except Exception:
+        cancel_cls = asyncio.CancelledError
+    if isinstance(exc, cancel_cls):
+        return True
+    children = getattr(exc, "exceptions", None)
+    if isinstance(children, (list, tuple)):
+        return any(isinstance(sub, BaseException) and _is_cancellation(sub) for sub in children)
+    return False
+
+
 def _connect_error(exc: BaseException) -> Exception:
     """Normalize a failed connect into an Exception worth showing in a warning.
 
@@ -253,6 +336,10 @@ def _connect_error(exc: BaseException) -> Exception:
         seen.add(id(cur))
         if isinstance(cur, httpx.HTTPError):
             return cur
+        children = getattr(cur, "exceptions", None)
+        if isinstance(children, (list, tuple)) and children:
+            cur = children[0]
+            continue
         cur = cur.__cause__ or cur.__context__
     if isinstance(exc, Exception):
         return exc
@@ -281,14 +368,24 @@ class McpRegistry:
             try:
                 await connection.connect()
             except BaseException as exc:  # noqa: BLE001 — one bad server shouldn't block startup
-                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-                    raise
-                if on_error is not None:
-                    on_error(config.name, _connect_error(exc))
-                with contextlib.suppress(BaseException):
-                    # Cleanup of a failed connect is best-effort; an anyio task group
-                    # may raise a BaseExceptionGroup that must not mask the real error.
+                # Clean up first: the anyio task group inside the HTTP client
+                # reports the real failure (e.g. ConnectError) when it is
+                # exited, while connect() itself may only see a CancelledError.
+                cleanup_exc: BaseException | None = None
+                try:
                     await connection.aclose()
+                except BaseException as cleanup:  # noqa: BLE001 — cleanup is best-effort
+                    cleanup_exc = cleanup
+                if _is_cancellation(exc):
+                    if cleanup_exc is None or _is_cancellation(cleanup_exc):
+                        # Ctrl+C / task cancellation must stop the start, not
+                        # be treated as one more broken server.
+                        raise
+                    failure = cleanup_exc
+                else:
+                    failure = exc
+                if on_error is not None:
+                    on_error(config.name, _connect_error(failure))
                 continue
             self._connections[config.name] = connection
 
