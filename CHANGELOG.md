@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `localgate db set-url` now prints a short message and exits with code 1 instead of a
+  traceback for an unknown or missing database driver, and points a plain `postgresql://`
+  URL to `postgresql+asyncpg://`.
+
 ### Added
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`

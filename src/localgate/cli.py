@@ -2325,10 +2325,24 @@ def db_set_url(
         raise typer.Exit(code=2)
 
     from sqlalchemy import text  # noqa: PLC0415
-    from sqlalchemy.exc import SQLAlchemyError  # noqa: PLC0415
+    from sqlalchemy.exc import NoSuchModuleError, SQLAlchemyError  # noqa: PLC0415
 
     async def test_and_save() -> None:
-        engine = make_engine(url)
+        try:
+            engine = make_engine(url)
+        except ModuleNotFoundError as exc:
+            hint = ""
+            if url.startswith(("postgresql://", "postgres://")):
+                hint = (
+                    " That is a plain 'postgresql://' URL, which selects a synchronous driver. "
+                    "localgate is async — use 'postgresql+asyncpg://...' (the same URL with "
+                    "'+asyncpg' added after 'postgresql')."
+                )
+            typer.secho(f"Missing database driver: {exc}.{hint}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from exc
+        except NoSuchModuleError as exc:
+            typer.secho(f"Unknown database driver: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from exc
         try:
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))

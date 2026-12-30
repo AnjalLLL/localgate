@@ -860,3 +860,26 @@ def test_doctor_names_the_file_the_database_url_came_from(env, tmp_path, monkeyp
     from_file = runner.invoke(app, ["doctor"])
     assert "sqlite+aiosqlite:///./other.db" in from_file.stdout
     assert f"LOCALGATE_DATABASE_URL in {(tmp_path / '.env').resolve()}" in from_file.stdout
+
+
+def test_db_set_url_unknown_driver_prints_short_error(env, tmp_path):
+    result = runner.invoke(app, ["db", "set-url", "foo://bar/baz"])
+    assert result.exit_code == 1
+    assert "Unknown database driver" in result.output
+    assert "Traceback" not in result.output
+    assert not (tmp_path / "localgate.config.json").exists()
+
+
+def test_db_set_url_missing_driver_prints_short_error(env, tmp_path):
+    result = runner.invoke(app, ["db", "set-url", "mysql+aiomysql://user:pass@host/db"])
+    assert result.exit_code == 1
+    assert "Missing database driver" in result.output
+    assert "Traceback" not in result.output
+    assert not (tmp_path / "localgate.config.json").exists()
+
+
+def test_db_set_url_plain_postgresql_points_to_asyncpg(env):
+    result = runner.invoke(app, ["db", "set-url", "postgresql://user:pass@host/db"])
+    assert result.exit_code == 1
+    assert "postgresql+asyncpg://" in result.output
+    assert "Traceback" not in result.output
