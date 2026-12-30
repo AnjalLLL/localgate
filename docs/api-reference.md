@@ -173,7 +173,7 @@ this route. It takes no parameters and needs a client API key (`Authorization: B
 
 The response contains the key's totals from the usage records, its name and its limits
 (the same fields an admin sees for the key), plus `tokens_this_period`: the tokens counted
-since the start of the current quota period (`quota_period` is `month`, `week` or `day`).
+since the start of the current quota period (`quota_period` is `day` or `month`).
 
 ```json
 {
@@ -341,7 +341,7 @@ Each entry has:
 - `action` — for example `key.created`, `key.updated`, `key.revoked`, `key.revealed`;
 - `target` — the affected object's id, when there is one;
 - `details` — action-specific data, or `null`;
-- `ip` — the caller's address.
+- `ip` — the caller's address, or `null` for actions from the terminal.
 
 ```json
 [

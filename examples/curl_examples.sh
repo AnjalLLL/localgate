@@ -27,7 +27,9 @@ curl -sN "$BASE/v1/chat/completions" \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Count to 5\"}],\"stream\":true}"
 
 echo; echo "### Completions (legacy text completion, translated to chat)"
-curl -s "$BASE/v1/completions"   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"   -d "{\"model\":\"$MODEL\",\"prompt\":\"Once upon a time\"}"
+curl -s "$BASE/v1/completions" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"model\":\"$MODEL\",\"prompt\":\"Once upon a time\"}"
 
 echo; echo "### Chat with memory — teach it something..."
 curl -s "$BASE/v1/chat/completions" \
