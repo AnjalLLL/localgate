@@ -10,6 +10,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
   is omitted (`--api-key` still works for scripts).
+- `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
+  result back.
+
+## [1.5.2] — 2026-12-29
 
 ### Fixed
 
