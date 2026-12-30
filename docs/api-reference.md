@@ -144,13 +144,18 @@ curl http://localhost:8000/v1/responses \
 | `instructions` | Sent as the first system message |
 | `max_output_tokens` | The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
+| `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `response` object. Its text is in `output[0].content[0].text`, which the OpenAI SDK
 gives as `response.output_text`. If the token limit cut the text off, `status` is `incomplete` and
 `incomplete_details.reason` is `max_output_tokens`.
 
-Only text is supported so far. Any other field, such as `stream`, `tools` or
-`previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
+With `"stream": true` the reply arrives as Server-Sent Events with the names OpenAI's API uses, such
+as `response.created` and `response.output_text.delta`. The last event is `response.completed`,
+`response.incomplete` or, when the backend fails midway, `response.failed`, and carries the whole
+`response` object. There is no `data: [DONE]` after it.
+
+Only text is supported so far. Any other field, such as `tools` or `previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
 an image, a file or a tool call in `input`. Fields that are `null`, `false` or empty count as not
 sent. Replies can't be fetched again later, so `"store": true` is refused too.
 

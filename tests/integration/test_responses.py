@@ -1,8 +1,12 @@
 """``/v1/responses``: a text request answered through the chat route."""
 
+import json
+
+import httpx
 import pytest
 
 HELLO = {"model": "fake-model", "input": "Hello"}
+WORDS = [{"choices": [{"index": 0, "delta": {"content": word}}]} for word in ("Once ", "upon")]
 
 
 async def _respond(client, headers, **body):
@@ -87,7 +91,6 @@ async def test_a_cut_off_reply_is_incomplete(
 @pytest.mark.parametrize(
     ("sent", "named"),
     [
-        ({"stream": True}, "`stream`"),
         ({"store": True}, "`store`"),
         ({"tools": [{"type": "web_search"}]}, "`tools`"),
         ({"previous_response_id": "resp_1"}, "`previous_response_id`"),
@@ -169,3 +172,119 @@ async def test_a_session_id_keeps_the_conversation(client, auth_headers):
         ("user", "Hello"),
         ("assistant", "Echo: Hello"),
     ]
+
+
+async def _events(client, headers, **body):
+    resp = await _respond(client, headers, stream=True, **body)
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    events = []
+    for frame in resp.text.removesuffix("\n\n").split("\n\n"):
+        name, data = frame.split("\n")
+        events.append(json.loads(data.removeprefix("data: ")))
+        assert name == f"event: {events[-1]['type']}"
+    assert [event["sequence_number"] for event in events] == list(range(len(events)))
+    return events
+
+
+def _streams(backend, chunks, error=None):
+    """Make ``backend`` stream ``chunks``, then raise ``error`` if there is one."""
+
+    async def chat_stream(_request):
+        for chunk in chunks:
+            yield chunk
+        if error is not None:
+            raise error
+
+    backend.chat_stream = chat_stream
+
+
+async def test_a_stream_ends_with_the_reply_it_built_up(app, client, auth_headers):
+    usage = {"prompt_tokens": 1234, "completion_tokens": 56}
+    _streams(app.state.backend, [*WORDS, {"choices": [], "usage": usage}])
+
+    events = await _events(client, auth_headers, instructions="Be brief.")
+
+    assert [event["type"] for event in events] == [
+        "response.created",
+        "response.in_progress",
+        "response.output_item.added",
+        "response.content_part.added",
+        "response.output_text.delta",
+        "response.output_text.delta",
+        "response.output_text.done",
+        "response.content_part.done",
+        "response.output_item.done",
+        "response.completed",
+    ]
+    first, last = events[0]["response"], events[-1]["response"]
+    assert (first["status"], first["output"], first["usage"]) == ("in_progress", [], None)
+    [message] = last["output"]
+    assert last == {**first, "status": "completed", "output": [message], "usage": last["usage"]}
+    assert message["content"][0]["text"] == "Once upon"
+    assert (last["usage"]["input_tokens"], last["usage"]["output_tokens"]) == (1234, 56)
+
+    assert [event["delta"] for event in events[4:6]] == ["Once ", "upon"]
+    assert events[6]["text"] == "Once upon"
+    assert events[7]["part"] == message["content"][0]
+    assert events[8]["item"] == message
+    assert {event["item_id"] for event in events if "item_id" in event} == {message["id"]}
+
+
+async def test_a_cut_off_stream_is_incomplete(app, client, auth_headers):
+    cut = {"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}
+    _streams(app.state.backend, [*WORDS, cut])  # no usage: the counts are localgate's own
+
+    last = (await _events(client, auth_headers))[-1]
+
+    assert last["type"] == "response.incomplete"
+    assert last["response"]["status"] == last["response"]["output"][0]["status"] == "incomplete"
+    assert last["response"]["incomplete_details"] == {"reason": "max_output_tokens"}
+    assert last["response"]["usage"]["output_tokens"] == 2
+
+
+@pytest.mark.parametrize(
+    ("chunks", "error"),
+    [
+        (WORDS, httpx.ReadError("connection reset")),
+        ([*WORDS, {"error": {"message": "out of memory"}}], None),
+        ([*WORDS, {"error": "out of memory"}], None),
+    ],
+)
+async def test_a_backend_error_midway_ends_the_stream_as_failed(
+    app, client, auth_headers, chunks, error
+):
+    _streams(app.state.backend, chunks, error)
+
+    events = await _events(client, auth_headers)
+
+    assert [e["type"] for e in events[4:]] == ["response.output_text.delta"] * 2 + [
+        "response.failed"
+    ]
+    failed = events[-1]["response"]
+    assert (failed["status"], failed["error"]["code"]) == ("failed", "server_error")
+    assert ("ReadError" if error else "out of memory") in failed["error"]["message"]
+    assert failed["output"][0]["content"][0]["text"] == "Once upon"
+    assert app.state.scheduler.active == 0
+
+
+async def test_a_repeated_stream_comes_from_the_cache(app, client, auth_headers):
+    app.state.settings.memory_enabled = False
+    app.state.settings.cache_enabled = True
+
+    first, again = [(await _events(client, auth_headers))[-1]["response"] for _ in range(2)]
+
+    assert app.state.cache.stats()["hits"] == 1
+    assert again["output"][0]["content"] == first["output"][0]["content"]
+    assert again["usage"] == first["usage"]
+
+
+async def test_a_stream_over_the_quota_is_refused_before_it_starts(client, admin_headers):
+    created = await client.post(
+        "/admin/keys", headers=admin_headers, json={"name": "limited", "token_quota": 1}
+    )
+    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
+    assert (await _events(client, headers))[-1]["type"] == "response.completed"
+
+    over = await _respond(client, headers, stream=True)
+    assert (over.status_code, over.json()["error"]["code"]) == (429, "quota_exceeded")
