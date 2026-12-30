@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Responses supports top_p and explicit plain-text format.
 - `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
 
 ### Fixed

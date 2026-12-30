@@ -144,6 +144,8 @@ curl http://localhost:8000/v1/responses \
 | `instructions` | Sent as the first system message |
 | `max_output_tokens` | The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
+| `top_p` | Greater than `0`, up to `1`, as for chat |
+| `text` | Plain text format only: `{"format":{"type":"text"}}` |
 | `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `response` object. Its text is in `output[0].content[0].text`, which the OpenAI SDK

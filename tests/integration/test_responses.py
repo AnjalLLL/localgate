@@ -95,7 +95,7 @@ async def test_a_cut_off_reply_is_incomplete(
         ({"tools": [{"type": "web_search"}]}, "`tools`"),
         ({"previous_response_id": "resp_1"}, "`previous_response_id`"),
         ({"text": {"format": {"type": "json_object"}}}, "`text`"),
-        ({"top_p": 0}, "`top_p`"),
+        ({"text": {"format": {"type": "text"}, "verbosity": "low"}}, "`text`"),
         ({"input": [{"type": "function_call_output", "output": "4"}]}, "'function_call_output'"),
         (
             {"input": [{"role": "user", "content": [{"type": "input_image", "image_url": "x"}]}]},
@@ -288,3 +288,19 @@ async def test_a_stream_over_the_quota_is_refused_before_it_starts(client, admin
 
     over = await _respond(client, headers, stream=True)
     assert (over.status_code, over.json()["error"]["code"]) == (429, "quota_exceeded")
+
+
+async def test_top_p_and_plain_text_format_reach_chat(app, client, auth_headers):
+    response = await _respond(client, auth_headers, top_p=0.7, text={"format": {"type": "text"}})
+    assert response.status_code == 200, response.text
+    assert response.json()["top_p"] == 0.7
+    assert app.state.backend.calls[-1]["top_p"] == 0.7
+    assert "text" not in app.state.backend.calls[-1]
+
+
+@pytest.mark.parametrize("value", [0, -0.5, 1.1])
+async def test_invalid_top_p_is_refused(app, client, auth_headers, value):
+    response = await _respond(client, auth_headers, top_p=value)
+    assert response.status_code == 422
+    assert "top_p" in response.json()["error"]["message"]
+    assert app.state.backend.calls == []
