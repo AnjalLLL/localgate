@@ -25,6 +25,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A streamed reply is saved even if the client closes the connection right after `[DONE]`, as
+  some SDKs do. Before, its usage and history were often lost, so it didn't count towards the
+  key's token quota, and the next requests could fail with "database is locked" on SQLite.
 - API key names made only of spaces are now refused when a key is created or renamed
   (`POST /admin/keys`, `PATCH /admin/keys/{id}`, `localgate keys create` and
   `localgate keys update`), the same way as an empty name. Names with spaces inside

@@ -168,6 +168,41 @@ async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(app, clien
     assert completion_tokens >= count_tokens("word0 word0 ")
 
 
+async def test_a_client_that_hangs_up_after_the_whole_reply_is_still_billed(app, client):
+    """Some clients close the connection at ``[DONE]``, while the reply is being saved."""
+    _streams(app.state.backend, WORDS)
+    [target] = app.state.pool.members
+    saving, may_finish = asyncio.Event(), asyncio.Event()
+    saved: list[str] = []
+
+    async def record(reply):
+        saving.set()
+        await may_finish.wait()
+        saved.append(reply.text)
+
+    async def read():
+        stream = chat_module.relay_stream(
+            started=0.0,
+            lease=await target.scheduler.acquire("key", None),
+            targets=[target],
+            per_key_limit=None,
+            api_key_id="key",
+            payload={"model": "m", "messages": [{"role": "user", "content": PROMPT}]},
+            render=lambda chunk: chunk,
+            record=record,
+        )
+        return [event async for event in stream]
+
+    request = asyncio.create_task(read())
+    await asyncio.wait_for(saving.wait(), timeout=5)
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    may_finish.set()
+    await asyncio.gather(*chat_module._pending_writes)
+    assert saved == [TEXT]
+
+
 @pytest.fixture
 def two_backends(tmp_path):
     names = ({"name": n, "type": "fake", "url": n, "models": ["m"]} for n in ("first", "second"))

@@ -528,19 +528,27 @@ async def relay_stream(
                 )
             )
 
-    await record(
-        StreamedReply(
-            text=assistant_text,
-            prompt_tokens=_reported(
-                counts, "prompt_tokens", count_message_tokens(payload["messages"])
-            ),
-            completion_tokens=_reported(counts, "completion_tokens", count_tokens(assistant_text)),
-            complete=True,
-            saw_tool_calls=saw_tool_calls,
-            finish_reason=finish_reason,
-            reasoning="".join(reasoning_parts),
+    # The client has the whole reply and may hang up now, which cancels this task. The
+    # write runs as its own task, so it isn't lost or left holding the database lock.
+    write = asyncio.ensure_future(
+        record(
+            StreamedReply(
+                text=assistant_text,
+                prompt_tokens=_reported(
+                    counts, "prompt_tokens", count_message_tokens(payload["messages"])
+                ),
+                completion_tokens=_reported(
+                    counts, "completion_tokens", count_tokens(assistant_text)
+                ),
+                complete=True,
+                saw_tool_calls=saw_tool_calls,
+                finish_reason=finish_reason,
+                reasoning="".join(reasoning_parts),
+            )
         )
     )
+    _keep(write)
+    await asyncio.shield(write)
 
 
 def _without_unasked_usage(chunk: dict[str, Any]) -> dict[str, Any] | None:
