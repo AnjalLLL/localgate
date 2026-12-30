@@ -121,6 +121,8 @@ the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from ano
 decode to the wrong text without an error, so send plain text if your client uses one.
 
 An empty list gives a 400, and so does `"stream": true` with more than one prompt.
+`n` greater than 1 and `echo: true` return 400 with `unsupported_parameter`;
+`n: 1` and `echo: false` are accepted.
 
 ---
 
