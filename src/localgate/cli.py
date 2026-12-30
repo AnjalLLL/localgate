@@ -766,6 +766,14 @@ def users_list(
 def users_passwd(email: str = typer.Argument(..., help="The account's email.")) -> None:
     """Set a new password for an account."""
     settings = _settings()
+
+    async def exists(session: Any) -> bool:
+        return await UserRepository(session).get(email) is not None
+
+    if not _run(_with_session(settings, exists)):
+        typer.secho(f"No account for {normalize_email(email)}.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
     password = _prompt_password()
 
     async def change(session: Any) -> bool:

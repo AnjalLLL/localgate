@@ -904,3 +904,15 @@ def test_keys_create_and_update_allow_names_with_spaces_inside(env):
     assert json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["name"] == (
         "my other app"
     )
+
+
+def test_users_passwd_unknown_account_does_not_prompt(env, monkeypatch):
+    runner.invoke(app, ["db", "upgrade"])
+    prompt = mock.Mock(side_effect=AssertionError("must not prompt for an unknown account"))
+    monkeypatch.setattr("localgate.cli._prompt_password", prompt)
+
+    result = runner.invoke(app, ["users", "passwd", "Missing@Example.com"])
+
+    assert result.exit_code == 1
+    assert "No account for missing@example.com." in result.stderr
+    prompt.assert_not_called()
