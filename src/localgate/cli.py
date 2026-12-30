@@ -1167,7 +1167,7 @@ def discover(
         raise typer.Exit(code=1)
     for gateway in found:
         typer.echo(f"  {gateway.name:<24} {gateway.url:<28} v{gateway.version}")
-    typer.echo(f"\nConnect: localgate login --url {found[0].name} --api-key <key>")
+    typer.echo(f"\nConnect: localgate login --url {found[0].name}")
 
 
 def _resolve_gateway_url(url: str) -> str:
@@ -1203,7 +1203,7 @@ def whoami() -> None:
     creds = _read_gateway_creds()
     if creds is None:
         typer.secho(
-            "Not logged in. Run `localgate login --url <url> --api-key <key>` first.",
+            "Not logged in. Run `localgate login --url <url>` first.",
             fg=typer.colors.RED,
             err=True,
         )
@@ -1544,8 +1544,7 @@ def code(
     if use_remote:
         if gateway_creds is None:
             typer.secho(
-                "No gateway credentials found."
-                " Run `localgate login --url <url> --api-key <key>` first.",
+                "No gateway credentials found. Run `localgate login --url <url>` first.",
                 fg=typer.colors.RED,
                 err=True,
             )
@@ -2387,7 +2386,7 @@ def deploy(
     pass --expose-admin to also expose /admin* and /dashboard*.
 
     After generation, follow the printed instructions to deploy and then run:
-      localgate login --url https://<domain> --api-key <key>
+      localgate login --url https://<domain>
     """
     if target not in ("compose", "systemd"):
         typer.secho(
@@ -2519,9 +2518,7 @@ WantedBy=multi-user.target
         typer.echo("Next steps:")
         typer.echo("  1. Copy files to your server and run: docker compose up -d")
         typer.echo("  2. Mint an API key: localgate keys create --name me")
-        typer.echo(
-            f"  3. On your local machine: localgate login --url https://{domain} --api-key <key>"
-        )
+        typer.echo(f"  3. On your local machine: localgate login --url https://{domain}")
     else:
         typer.echo("Next steps:")
         typer.echo("  1. Install files: sudo cp localgate.service /etc/systemd/system/")

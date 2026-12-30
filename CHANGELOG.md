@@ -17,6 +17,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `examples/openai_sdk_example.mjs` now shows tool calling too: offer a tool, run it, and send
   the result back with the same `tool_call_id`.
 
+### Changed
+
+- CLI hints now show `localgate login --url <url>` without `--api-key <key>`, since
+  `login` asks for the key. The README examples are updated to match.
+
 ### Fixed
 
 - API key names made only of spaces are now refused when a key is created or renamed

@@ -275,7 +275,7 @@ localgate db current                     # current schema revision
 localgate db set-url <url>               # test and save a new database URL
 
 localgate discover                       # gateways on this network
-localgate login --url https://gw.example.com --api-key <key>   # connect to a remote gateway
+localgate login --url https://gw.example.com                  # connect to a remote gateway
 localgate whoami                         # your limits and usage on the connected gateway
 localgate logout                         # forget the gateway; use this machine's models
 
@@ -464,7 +464,7 @@ Once the gateway is running, hand out keys and connect from any machine:
 
 ```bash
 localgate keys create --name alice      # on the server
-localgate login --url https://gw.example.com --api-key <key>   # on Alice's machine
+localgate login --url https://gw.example.com                  # on Alice's machine
 localgate code --remote "refactor auth.py"    # runs inference on your gateway
 ```
 
