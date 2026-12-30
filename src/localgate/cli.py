@@ -1106,10 +1106,10 @@ def login(
         "--url",
         help="The gateway's URL (http://192.168.1.20:8000), or a name from `localgate discover`.",
     ),
-    api_key: str = typer.Option(
-        ...,
+    api_key: str | None = typer.Option(
+        None,
         "--api-key",
-        help="An API key (not the admin key) minted on that gateway.",
+        help="An API key (not the admin key) minted on that gateway. Prompted if omitted.",
     ),
 ) -> None:
     """Connect this machine to a localgate gateway running somewhere else.
@@ -1122,6 +1122,11 @@ def login(
     and checks the gateway version via /health/live.
     After login, `localgate code --remote` will route to this gateway.
     """
+    if api_key is None:
+        api_key = typer.prompt("API key", hide_input=True).strip()
+    if not api_key:
+        typer.secho("API key can't be empty.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
     if api_key == INSECURE_ADMIN_KEY:
         typer.secho(
             "This looks like an admin key. Use the API key you were given.",
@@ -2157,6 +2162,9 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
 @keys_app.command("update")
 def keys_update(
     key_id: str = typer.Argument(..., help="The key's id (from `keys list`)."),
+    name: str | None = typer.Option(
+        None, "--name", "-n", help="New label for this key (1 to 100 characters)."
+    ),
     rate_limit: int | None = typer.Option(
         None, "--rate-limit", min=1, help="New requests-per-minute limit for this key."
     ),
@@ -2183,7 +2191,9 @@ def keys_update(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Change a key's rate limit or other limits without reissuing it."""
+    """Change a key's name, rate limit, or other limits without reissuing it."""
+    if name is not None and not 1 <= len(name) <= 100:
+        raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     columns = _limit_columns(
         models=models,
@@ -2195,6 +2205,8 @@ def keys_update(
         store_conversations=store_conversations,
         network=network,
     )
+    if name is not None:
+        columns["name"] = name
     if rate_limit is not None:
         columns["rate_limit_per_min"] = rate_limit
     if not columns:
@@ -2216,7 +2228,7 @@ def keys_update(
         raise typer.Exit(code=1)
 
     _audit_cli(settings, "key.updated", key_id, name=key.name, changes=_loggable(columns))
-    summary = [f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
+    summary = [key.name, f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
     typer.secho(f"Updated {key_id}: " + " · ".join(summary), fg=typer.colors.GREEN)
 
 

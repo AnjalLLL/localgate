@@ -64,6 +64,23 @@ def test_login_and_logout_from_the_cli(monkeypatch):
     assert gateway_client.read_creds() is None
 
 
+def test_login_prompts_for_api_key_without_echoing(monkeypatch):
+    async def fake_verify(url, api_key, timeout=10.0, transport=None):
+        return gateway_client.Gateway(url=url, api_key=api_key, version="1.0.0", key_name="laptop")
+
+    monkeypatch.setattr(gateway_client, "verify", fake_verify)
+    runner = CliRunner()
+    result = runner.invoke(cli_app, ["login", "--url", "192.168.1.127"], input="lg_secret_key\n")
+    assert result.exit_code == 0, result.output
+    assert "API key:" in result.stdout
+    assert "lg_secret_key" not in result.stdout
+    assert "Connected to http://192.168.1.127:8000 as laptop" in result.stdout
+    assert gateway_client.read_creds() == ("http://192.168.1.127:8000", "lg_secret_key")
+
+    empty = runner.invoke(cli_app, ["login", "--url", "192.168.1.127"], input="   \n")
+    assert empty.exit_code == 2
+
+
 async def test_repl_connect_and_disconnect_switch_the_backend(tmp_path, monkeypatch):
     async def fake_verify(url, api_key, timeout=10.0, transport=None):
         return gateway_client.Gateway(url=url, api_key=api_key, version="1.0.0", key_name="laptop")
