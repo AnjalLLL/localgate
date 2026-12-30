@@ -78,6 +78,37 @@ def test_db_current_on_an_unmigrated_database_says_what_to_do(env):
     assert "localgate db upgrade" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("foo://bar/baz", "Could not connect"),
+        ("mysql+aiomysql://user:pass@host/db", "Missing database driver"),
+        ("postgresql://user:pass@host/db", "postgresql+asyncpg://"),
+    ],
+)
+def test_db_set_url_reports_bad_or_missing_drivers_without_saving(env, monkeypatch, url, expected):
+    saved = mock.Mock()
+    monkeypatch.setattr("localgate.cli.save_database_url", saved)
+
+    result = runner.invoke(app, ["db", "set-url", url])
+
+    assert result.exit_code == 1
+    assert expected in result.output
+    assert "Traceback" not in result.output
+    saved.assert_not_called()
+
+
+def test_db_set_url_saves_verified_sqlite_url(env, tmp_path, monkeypatch):
+    saved = mock.Mock()
+    monkeypatch.setattr("localgate.cli.save_database_url", saved)
+    url = f"sqlite+aiosqlite:///{tmp_path}/saved.db"
+
+    result = runner.invoke(app, ["db", "set-url", url])
+
+    assert result.exit_code == 0, result.output
+    saved.assert_called_once_with(url)
+
+
 def test_keys_create_prints_the_key_and_reports_reveal_availability(env):
     result = runner.invoke(app, ["keys", "create", "--name", "my-app", "--rate-limit", "30"])
     out = unstyle(result.stdout)

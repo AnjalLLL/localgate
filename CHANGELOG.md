@@ -11,6 +11,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - With `LOCALGATE_REDIS_URL` set, the prompt cache is in Redis too, so all workers share it and
   it survives a restart. Replies are stored there as plain text until they expire, except for
   keys whose conversations aren't stored. If Redis is down, the cache is skipped.
+- `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+
+### Fixed
+
+- A message part with a `null` text now counts as empty text instead of causing a 500 error.
+- `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
 
 ## [1.6.0] — 2026-12-30
 

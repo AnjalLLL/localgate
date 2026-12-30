@@ -53,7 +53,7 @@ class ChatMessage(BaseModel):
         if isinstance(self.content, str):
             return self.content
         return " ".join(
-            part.get("text", "") for part in self.content if part.get("type") == "text"
+            part.get("text") or "" for part in self.content if part.get("type") == "text"
         ).strip()
 
 
@@ -125,6 +125,7 @@ class ResponsesRequest(BaseModel):
     model: str | None = None
     input: str | list[dict[str, Any]]
     instructions: str | None = None
+    stream: bool | None = None
     max_output_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 

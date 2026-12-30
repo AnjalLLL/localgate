@@ -427,3 +427,11 @@ async def test_other_refusals_are_reported_and_not_sent_again(stream, fields, er
     with pytest.raises(httpx.HTTPStatusError):
         await _reply(backend, {**NATIVE_REQUEST, **fields}, stream)
     assert len(bodies) == 1
+
+
+def test_to_native_request_treats_null_text_as_empty():
+    parts = [{"type": "text", "text": None}, {"type": "text", "text": "hello"}]
+    native = to_native_request(
+        {"model": "qwen", "messages": [{"role": "user", "content": parts}]}, stream=False
+    )
+    assert native["messages"][0]["content"].strip() == "hello"
