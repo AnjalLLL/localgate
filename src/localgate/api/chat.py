@@ -122,6 +122,8 @@ async def chat_completions(
     # Which inference backend(s) serve this model, least busy first. Memory and
     # web search above stay on the primary; only the generation itself is routed.
     targets: list[PooledBackend] = await request.app.state.pool.route(model)
+    # Streaming generators run only after the client has received the HTTP status.
+    targets[0].backend.validate_chat_request(payload)
     await apply_default_num_ctx(
         payload, targets[0].backend, model, settings.default_num_ctx, request.app.state.model_info
     )

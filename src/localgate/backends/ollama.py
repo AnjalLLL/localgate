@@ -18,7 +18,9 @@ matter for stored memory: it is compared by cosine similarity.
 
 from __future__ import annotations
 
+import base64
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -27,6 +29,7 @@ from typing import Any
 import httpx
 
 from localgate.backends.openai_compat import OpenAICompatBackend, _raise_for_stream_status
+from localgate.core.errors import InvalidRequestError
 
 #: OpenAI sampling fields and their Ollama ``options`` equivalents. When two map to the
 #: same option, the one listed first wins: ``max_completion_tokens`` replaced ``max_tokens``,
@@ -67,6 +70,32 @@ def _text_content(content: Any) -> str:
     return content or ""
 
 
+def _image_payloads(content: Any) -> list[str]:
+    """Extract inline images in order, without fetching any client-supplied URL."""
+    images: list[str] = []
+    if not isinstance(content, list):
+        return images
+    for part in content:
+        if not isinstance(part, dict) or part.get("type") != "image_url":
+            continue
+        image = part.get("image_url")
+        url = image.get("url") if isinstance(image, dict) else image
+        header, _, data = url.partition(",") if isinstance(url, str) else ("", "", "")
+        if data and re.fullmatch(r"data:image/[a-z0-9.+_-]+;base64", header, re.IGNORECASE):
+            try:
+                base64.b64decode(data, validate=True)
+            except ValueError:
+                pass
+            else:
+                images.append(data)
+                continue
+        raise InvalidRequestError(
+            "Ollama requires an inline base64 image (data:image/...;base64,...).",
+            code="invalid_image_url",
+        )
+    return images
+
+
 def _native_arguments(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
@@ -99,6 +128,8 @@ def to_native_request(request: dict[str, Any], *, stream: bool) -> dict[str, Any
             "role": message.get("role", "user"),
             "content": _text_content(message.get("content")),
         }
+        if images := _image_payloads(message.get("content")):
+            item["images"] = images
         if message.get("tool_calls"):
             native_calls = []
             for call in message["tool_calls"]:
@@ -232,6 +263,10 @@ class OllamaBackend(OpenAICompatBackend):
     default_base_url = "http://localhost:11434"
     accepts_options = True
     accepts_dimensions = True
+
+    def validate_chat_request(self, request: dict[str, Any]) -> None:
+        for message in request.get("messages", []):
+            _image_payloads(message.get("content"))
 
     @staticmethod
     def _wants_native(request: dict[str, Any]) -> bool:
