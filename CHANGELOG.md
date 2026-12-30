@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+
 ### Fixed
 
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.

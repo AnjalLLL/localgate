@@ -110,8 +110,16 @@ async def test_a_backend_error_midway_is_reported_in_the_stream_and_billed(
     assert await _billed(app) == [(count_tokens(PROMPT), count_tokens(TEXT))]
 
 
-async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(app, client, auth_headers):
+@pytest.mark.parametrize(("path", "field"), [("completions", "prompt"), ("responses", "input")])
+async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(
+    app, client, admin_headers, path, field
+):
     """Speaks ASGI directly: httpx's test transport can't hang up midway."""
+    # Without a conversation to save: the in-memory database has one connection, and the
+    # request that is torn down meanwhile would roll it back.
+    created = await client.post(
+        "/admin/keys", headers=admin_headers, json={"name": "k", "store_conversations": False}
+    )
     closed = asyncio.Event()
     got_two = asyncio.Event()
 
@@ -124,7 +132,7 @@ async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(app, clien
             closed.set()
 
     app.state.backend.chat_stream = endless
-    body = json.dumps({"model": "fake-model", "prompt": PROMPT, "stream": True}).encode()
+    body = json.dumps({"model": "fake-model", field: PROMPT, "stream": True}).encode()
     incoming = [{"type": "http.request", "body": body, "more_body": False}]
     sent: list[bytes] = []
 
@@ -137,7 +145,7 @@ async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(app, clien
     async def send(message):
         if message["type"] == "http.response.body" and message.get("body"):
             sent.append(message["body"])
-            if len(sent) == 2:
+            if b"".join(sent).count(b"word0 ") == 2:
                 got_two.set()
 
     scope = {
@@ -146,14 +154,14 @@ async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(app, clien
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
-        "path": "/v1/completions",
-        "raw_path": b"/v1/completions",
+        "path": f"/v1/{path}",
+        "raw_path": f"/v1/{path}".encode(),
         "query_string": b"",
         "root_path": "",
         "headers": [
             (b"host", b"test"),
             (b"content-type", b"application/json"),
-            (b"authorization", auth_headers["Authorization"].encode()),
+            (b"authorization", f"Bearer {created.json()['api_key']}".encode()),
         ],
         "client": ("127.0.0.1", 1234),
         "server": ("test", 80),
