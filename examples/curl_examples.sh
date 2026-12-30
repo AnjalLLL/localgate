@@ -31,6 +31,11 @@ curl -s "$BASE/v1/completions" \
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL\",\"prompt\":\"Once upon a time\"}"
 
+echo; echo "### Responses (OpenAI's Responses API, text only)"
+curl -s "$BASE/v1/responses" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"model\":\"$MODEL\",\"input\":\"Say hello in French\"}"
+
 echo; echo "### Chat with memory — teach it something..."
 curl -s "$BASE/v1/chat/completions" \
   -H "Authorization: Bearer $KEY" -H "X-Session-ID: curl-demo" \
