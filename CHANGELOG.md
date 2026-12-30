@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+- MCP servers in `~/.config/localgate/mcp_servers.json` can now be Streamable HTTP endpoints
+  (`{"name": ..., "url": ..., "headers": ...}`) as well as local commands; header values are
+  never logged, and an entry with both or neither of `command` and `url` is skipped with a warning.
 
 ### Fixed
 

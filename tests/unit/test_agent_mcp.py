@@ -3,8 +3,13 @@ subprocess MCP server (`tests/fixtures/fake_mcp_server.py`) rather than a
 mocked `ClientSession` — this is the actual protocol, not a stand-in for it.
 """
 
+import socket
 import sys
+import threading
+import time
 from pathlib import Path
+
+import pytest
 
 from localgate.agent.mcp import (
     McpRegistry,
@@ -60,6 +65,129 @@ def test_load_mcp_servers_tolerates_a_non_list_top_level(tmp_path):
     path = tmp_path / "mcp_servers.json"
     path.write_text('{"not": "a list"}', encoding="utf-8")
     assert load_mcp_servers(path) == []
+
+
+def test_url_server_loads_with_headers_and_round_trips(tmp_path):
+    path = tmp_path / "mcp_servers.json"
+    path.write_text(
+        '[{"name": "shop", "url": "http://localhost:8000/mcp", '
+        '"headers": {"Authorization": "Bearer abc"}}]',
+        encoding="utf-8",
+    )
+    servers = load_mcp_servers(path)
+    assert servers == [
+        McpServerConfig(
+            name="shop", url="http://localhost:8000/mcp", headers={"Authorization": "Bearer abc"}
+        )
+    ]
+
+    out = tmp_path / "out.json"
+    save_mcp_servers(servers, out)
+    assert load_mcp_servers(out) == servers
+    assert "top-secret-token" not in repr(servers[0]) and "Bearer abc" not in repr(servers[0])
+
+
+def test_load_mcp_servers_skips_entries_with_both_or_neither(tmp_path):
+    path = tmp_path / "mcp_servers.json"
+    path.write_text(
+        '[{"name": "both", "command": "x", "url": "http://x/mcp"}, '
+        '{"name": "neither"}, '
+        '{"name": "badheaders", "url": "http://x/mcp", "headers": "not an object"}, '
+        '{"name": "ok", "url": "http://x/mcp", "headers": {"A": 1, "B": "two"}}]',
+        encoding="utf-8",
+    )
+    servers = load_mcp_servers(path)
+    assert servers == [McpServerConfig(name="ok", url="http://x/mcp", headers={"B": "two"})]
+
+
+# ------------------------------------------------------------ real HTTP server
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture
+def http_mcp_server():
+    import uvicorn
+    from mcp.server.fastmcp import FastMCP
+
+    fast = FastMCP("webfake")
+
+    @fast.tool()
+    def echo(text: str) -> str:
+        """Echo the given text back over HTTP."""
+        return f"http echo: {text}"
+
+    seen_headers: list[dict[str, str]] = []
+    app = fast.streamable_http_app()
+
+    async def wrapped(scope, receive, send):
+        if scope["type"] == "http":
+            seen_headers.append(
+                {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            )
+        await app(scope, receive, send)
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(wrapped, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 10
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    assert server.started, "local HTTP MCP server did not start"
+    try:
+        yield f"http://127.0.0.1:{port}/mcp", seen_headers
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+async def test_connect_streamable_http_server_sends_headers_and_calls_tools(http_mcp_server):
+    url, seen_headers = http_mcp_server
+    connection = McpServerConnection(
+        McpServerConfig(name="web", url=url, headers={"Authorization": "Bearer s3cret"})
+    )
+    try:
+        await connection.connect()
+        assert {t["function"]["name"] for t in connection.tools} == {"mcp__web__echo"}
+        assert await connection.call_tool("echo", {"text": "hi"}) == "http echo: hi"
+        assert any(h.get("authorization") == "Bearer s3cret" for h in seen_headers)
+    finally:
+        await connection.aclose()
+
+
+async def test_unreachable_http_server_is_skipped_and_header_stays_secret():
+    port = _free_port()
+    config = McpServerConfig(
+        name="down",
+        url=f"http://127.0.0.1:{port}/mcp",
+        headers={"Authorization": "Bearer top-secret-token"},
+    )
+    assert "top-secret-token" not in repr(config)
+    errors: list[tuple[str, Exception]] = []
+    registry = McpRegistry()
+    started = time.time()
+    try:
+        await registry.connect_all([config], on_error=lambda n, e: errors.append((n, e)))
+        assert [name for name, _ in errors] == ["down"]
+        assert "top-secret-token" not in str(errors[0][1])
+        assert registry.servers() == []
+        assert time.time() - started < 8
+    finally:
+        await registry.aclose()
+
+
+async def test_connection_rejects_both_or_neither_command_and_url():
+    for config in (
+        McpServerConfig(name="both", command="x", url="http://x/mcp"),
+        McpServerConfig(name="neither"),
+    ):
+        with pytest.raises(ValueError, match="exactly one of command or url"):
+            await McpServerConnection(config).connect()
 
 
 # --------------------------------------------------------------- tool name helpers
