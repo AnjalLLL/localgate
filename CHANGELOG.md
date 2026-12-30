@@ -16,6 +16,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   result back.
 - `examples/openai_sdk_example.mjs` now shows tool calling too: offer a tool, run it, and send
   the result back with the same `tool_call_id`.
+- The API reference now documents `GET /v1/usage` and `GET /admin/audit`.
 
 ### Changed
 

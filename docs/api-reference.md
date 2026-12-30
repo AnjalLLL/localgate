@@ -166,6 +166,43 @@ An unknown model and one hidden from that key both return `404` with error code
 
 ---
 
+## `GET /v1/usage`
+
+The calling key's own usage and limits — no admin key is needed. `localgate whoami` uses
+this route. It takes no parameters and needs a client API key (`Authorization: Bearer`).
+
+The response contains the key's totals from the usage records, its name and its limits
+(the same fields an admin sees for the key), plus `tokens_this_period`: the tokens counted
+since the start of the current quota period (`quota_period` is `month`, `week` or `day`).
+
+```json
+{
+  "api_key_id": "ebb1d90c-d98c-4497-99a4-9b99b7f069e4",
+  "request_count": 6,
+  "prompt_tokens": 82,
+  "completion_tokens": 29,
+  "total_tokens": 111,
+  "avg_latency_ms": 0.0,
+  "name": "my-app",
+  "limits": {
+    "allowed_models": null,
+    "max_tokens": null,
+    "token_quota": null,
+    "quota_period": "month",
+    "expires_at": null,
+    "max_concurrent": null,
+    "store_conversations": true,
+    "network_access": "both",
+    "rate_limit_per_min": 60
+  },
+  "tokens_this_period": 111
+}
+```
+
+An invalid or revoked key returns the usual `401` error (`authentication_error`).
+
+---
+
 ## `GET /v1/conversations`
 
 The calling key's sessions, most recently active first. Returns up to 50 sessions by
@@ -283,6 +320,46 @@ is exactly the key you're looking for when auditing.
 ## `GET /admin/usage/{api_key_id}`
 
 Totals for one key: request count, prompt/completion tokens, average latency.
+
+---
+
+## `GET /admin/audit`
+
+The latest admin actions, newest first: key creation, updates and revocation, sign-ins and
+other operator changes. It needs an admin key (`X-Admin-Key`) or a signed-in dashboard
+session.
+
+| Query parameter | Default | Limits |
+|---|---|---|
+| `limit` | `100` | 1 to 500 entries |
+| `offset` | `0` | 0 or more entries to skip |
+
+Each entry has:
+
+- `at` — when it happened, UTC;
+- `actor` — `admin-key`, the signed-in account's email, or `cli`;
+- `action` — for example `key.created`, `key.updated`, `key.revoked`, `key.revealed`;
+- `target` — the affected object's id, when there is one;
+- `details` — action-specific data, or `null`;
+- `ip` — the caller's address.
+
+```json
+[
+  {
+    "at": "2026-12-30T05:10:14.619175",
+    "actor": "admin-key",
+    "action": "key.created",
+    "target": "acedc030-4c6b-4572-b874-4eb0d413852d",
+    "details": {
+      "name": "from-curl",
+      "limits": {"name": "from-curl", "rate_limit_per_min": 120}
+    },
+    "ip": "127.0.0.1"
+  }
+]
+```
+
+The dashboard's audit page reads this route with `?limit=200`.
 
 ---
 
