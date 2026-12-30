@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
+
 ## [1.6.0] — 2026-12-30
 
 ### Added
