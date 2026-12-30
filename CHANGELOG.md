@@ -9,6 +9,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+- Added a [Grafana dashboard](examples/grafana-dashboard.json) for the gateway's Prometheus metrics.
 
 ### Fixed
 
