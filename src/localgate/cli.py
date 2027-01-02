@@ -210,6 +210,7 @@ def serve(
     reload: bool = typer.Option(False, help="Reload on code changes (development only)."),
     workers: int = typer.Option(
         1,
+        min=1,
         help=(
             "Worker processes. Note that rate limits and the prompt cache are "
             "per-process unless LOCALGATE_REDIS_URL is set, so N workers means "
@@ -1475,6 +1476,7 @@ def code(
     max_turns: int | None = typer.Option(
         None,
         "--max-turns",
+        min=1,
         help="Tool-call turns before giving up on a task. Defaults to the config file, else 20.",
     ),
     voice: bool = typer.Option(

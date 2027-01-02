@@ -13,6 +13,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate serve --workers` and `localgate code --max-turns` now reject values below 1
+  before starting the server or agent.
 - Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
 - `/metrics` checks the backend itself, so `localgate_backend_up` is right after a restart and when
   a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
