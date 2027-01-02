@@ -660,14 +660,22 @@ async def test_metrics_reports_each_backend_in_pool_and_checks_concurrently(tmp_
         app.router.lifespan_context(app),
     ):
         gpu1, gpu2 = app.state.pool.members
-        both_started = asyncio.Barrier(2)
+        arrived = 0
+        both_started = asyncio.Event()
+
+        async def wait_for_both() -> None:
+            nonlocal arrived
+            arrived += 1
+            if arrived == 2:
+                both_started.set()
+            await both_started.wait()
 
         async def gpu1_up() -> bool:
-            await both_started.wait()
+            await wait_for_both()
             return True
 
         async def gpu2_down() -> bool:
-            await both_started.wait()
+            await wait_for_both()
             return False
 
         monkeypatch.setattr(gpu1.backend, "health", gpu1_up)
