@@ -1,24 +1,28 @@
 """``POST /v1/messages`` — Anthropic's Messages API, for tools that only speak that.
 
 As on ``/v1/responses``, the request becomes a chat request for the chat route itself, so
-a key's limits, failover, the cache, memory and usage records are those of a chat.
+a key's limits, failover, the cache, memory and usage records are those of a chat. Only
+the answer is translated back: the chunks of a streamed chat become this API's events.
 
-This first version covers text in one piece. What it can't honour gets a 400 that names
-it. Errors have Anthropic's shape, see ``core/errors.py``.
+This version covers text. What it can't honour gets a 400 that names it. Errors have
+Anthropic's shape, see ``core/errors.py``.
 """
 
 from __future__ import annotations
 
+import json
 import uuid
-from typing import Any
+from collections.abc import AsyncGenerator, AsyncIterator
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Header, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from localgate.api.chat import chat_completions
+from localgate.api.chat import SSE_HEADERS, chat_completions
 from localgate.api.deps import enforce_rate_limit, get_session
 from localgate.core.errors import MESSAGES_PATH, InvalidRequestError
+from localgate.core.streaming import DONE, ClosingStreamingResponse, extract_delta
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage, MessagesRequest
 from localgate.db.models import APIKey
@@ -42,37 +46,117 @@ async def create_message(
     ),
 ) -> Any:
     _refuse_unsupported_fields(body)
+    # The last events carry the counts, so the chat route has to pass them on.
+    extras: dict[str, Any] = (
+        {"stream": True, "stream_options": {"include_usage": True}} if body.stream else {}
+    )
+    if body.top_k is not None:
+        extras["top_k"] = body.top_k
     chat = ChatCompletionRequest(
         model=body.model,
         messages=_as_chat(body),
         max_tokens=body.max_tokens,
         temperature=body.temperature,
         top_p=body.top_p,
+        stop=body.stop_sequences or None,
+        **extras,
     )
     answer = await chat_completions(chat, request, api_key, session, x_session_id)
+    message = _new_message(chat, request.app.state.settings.resolve_model(body.model))
+    if isinstance(answer, StreamingResponse):
+        chunks = cast(AsyncGenerator[str, None], answer.body_iterator)
+        return ClosingStreamingResponse(
+            _events(message, chunks),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+            background=answer.background,
+        )
     if isinstance(answer, Response):
         return answer  # the client is gone
     choice = (answer.get("choices") or [{}])[0]
     text = choice.get("message", {}).get("content") or ""
-    usage = answer.get("usage") or {}
+    return {
+        **message,
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": _stop_reason(choice.get("finish_reason")),
+        "usage": _usage(message, text, answer.get("usage")),
+    }
+
+
+def _new_message(chat: ChatCompletionRequest, model: str) -> dict[str, Any]:
+    """The reply before any of its text is there."""
     return {
         "id": f"msg_{uuid.uuid4().hex}",
         "type": "message",
         "role": "assistant",
-        "model": request.app.state.settings.resolve_model(body.model),
-        "content": [{"type": "text", "text": text}],
-        "stop_reason": "max_tokens" if choice.get("finish_reason") == "length" else "end_turn",
+        "model": model,
+        "content": [],
+        "stop_reason": None,
         "stop_sequence": None,
         "usage": {
-            "input_tokens": int(
-                usage.get("prompt_tokens")
-                or count_message_tokens([m.model_dump() for m in chat.messages])
-            ),
-            "output_tokens": int(usage.get("completion_tokens") or count_tokens(text)),
+            # localgate's own count, until the backend's is there.
+            "input_tokens": count_message_tokens([m.model_dump() for m in chat.messages]),
+            "output_tokens": 0,
             "cache_creation_input_tokens": 0,
             "cache_read_input_tokens": 0,
         },
     }
+
+
+def _stop_reason(finish_reason: str | None) -> str:
+    return "max_tokens" if finish_reason == "length" else "end_turn"
+
+
+def _usage(message: dict[str, Any], text: str, usage: dict[str, Any] | None) -> dict[str, int]:
+    usage = usage or {}
+    return {
+        **message["usage"],
+        "input_tokens": int(usage.get("prompt_tokens") or message["usage"]["input_tokens"]),
+        "output_tokens": int(usage.get("completion_tokens") or count_tokens(text)),
+    }
+
+
+async def _events(message: dict[str, Any], frames: AsyncGenerator[str, None]) -> AsyncIterator[str]:
+    """The frames of a streamed chat as the events of a streamed message."""
+
+    def event(kind: str, **fields: Any) -> str:
+        return f"event: {kind}\ndata: {json.dumps({'type': kind, **fields})}\n\n"
+
+    text = ""
+    failed = False
+    finish_reason: str | None = None
+    usage: dict[str, Any] | None = None
+    try:
+        yield event("message_start", message=message)
+        yield event("content_block_start", index=0, content_block={"type": "text", "text": ""})
+        async for frame in frames:
+            if failed:
+                continue
+            if frame == DONE:
+                yield event("content_block_stop", index=0)
+                yield event(
+                    "message_delta",
+                    delta={"stop_reason": _stop_reason(finish_reason), "stop_sequence": None},
+                    usage=_usage(message, text, usage),
+                )
+                yield event("message_stop")
+                continue  # the chat route saves the reply after its last frame
+            chunk = json.loads(frame.removeprefix("data: "))
+            if problem := chunk.get("error"):  # localgate's own, or as the backend sent it
+                failed = True
+                detail = problem.get("message") if isinstance(problem, dict) else problem
+                yield event("error", error={"type": "api_error", "message": str(detail)})
+                continue
+            finish_reason = (chunk.get("choices") or [{}])[0].get("finish_reason") or finish_reason
+            usage = chunk.get("usage") or usage
+            delta = extract_delta(chunk)
+            if delta:
+                text += delta
+                yield event(
+                    "content_block_delta", index=0, delta={"type": "text_delta", "text": delta}
+                )
+    finally:
+        await frames.aclose()  # a client that hung up stops the backend
 
 
 def _unsupported(what: str) -> InvalidRequestError:

@@ -93,6 +93,28 @@ def test_model_aliases_parse_from_a_json_env_var(monkeypatch):
     assert Settings(_env_file=None).model_aliases == {"fast": "phi4-mini", "smart": "llama3:70b"}
 
 
+@pytest.mark.parametrize("raw", ["", "   "])
+def test_model_aliases_empty_env_var_means_no_aliases(monkeypatch, raw):
+    monkeypatch.setenv("LOCALGATE_MODEL_ALIASES", raw)
+    assert Settings(_env_file=None).model_aliases == {}
+
+
+def test_model_aliases_empty_dotenv_value_means_no_aliases(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("LOCALGATE_MODEL_ALIASES=\n", encoding="utf-8")
+    assert Settings(_env_file=env_file).model_aliases == {}
+
+
+@pytest.mark.parametrize("raw", ["fast=phi4-mini", '["fast"]'])
+def test_model_aliases_invalid_json_names_setting_with_example(monkeypatch, raw):
+    monkeypatch.setenv("LOCALGATE_MODEL_ALIASES", raw)
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+    message = str(exc_info.value)
+    assert "LOCALGATE_MODEL_ALIASES" in message
+    assert '{"fast": "phi4-mini"}' in message
+
+
 def test_cors_origins_accept_the_comma_separated_form_people_actually_type(monkeypatch):
     monkeypatch.setenv("LOCALGATE_CORS_ORIGINS", "http://a.test, http://b.test")
     assert Settings(_env_file=None).cors_origins == ["http://a.test", "http://b.test"]

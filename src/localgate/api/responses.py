@@ -31,6 +31,15 @@ from localgate.db.models import APIKey
 router = APIRouter(tags=["responses"])
 
 _ROLES = ("user", "assistant", "system", "developer")
+#: Fields that say something about the request but don't change the answer.
+_IGNORED = frozenset({"metadata", "user", "prompt_cache_key", "safety_identifier"})
+#: Default values that clients routinely send and that change nothing.
+_NOOP_DEFAULTS: dict[str, tuple[Any, ...]] = {
+    "truncation": ("disabled",),
+    "tool_choice": ("auto", "none"),
+    "service_tier": ("auto",),
+    "text": ({"format": {"type": "text"}},),
+}
 
 
 @router.post("/v1/responses")
@@ -86,7 +95,11 @@ def _refuse_unsupported_fields(body: ResponsesRequest) -> None:
         # Clients send these for "not used". A 0 is a value, although 0 == False.
         if value is None or value is False or value in ("", [], {}):
             continue
-        if name == "text" and value == {"format": {"type": "text"}}:
+        if name in _IGNORED:
+            continue
+        if name == "parallel_tool_calls" and value is True:
+            continue
+        if value in _NOOP_DEFAULTS.get(name, ()):
             continue
         raise _unsupported(f"`{name}`")
 
@@ -129,6 +142,7 @@ def _text(part: Any, where: str) -> str:
 
 def _new_response(body: ResponsesRequest, model: str) -> dict[str, Any]:
     """The reply before any of its text is there."""
+    metadata = (body.model_extra or {}).get("metadata")
     return {
         "id": f"resp_{uuid.uuid4().hex}",
         "object": "response",
@@ -138,7 +152,7 @@ def _new_response(body: ResponsesRequest, model: str) -> dict[str, Any]:
         "incomplete_details": None,
         "instructions": body.instructions,
         "max_output_tokens": body.max_output_tokens,
-        "metadata": {},
+        "metadata": {} if metadata is None else metadata,
         "model": model,
         "output": [],
         "parallel_tool_calls": False,

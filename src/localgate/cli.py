@@ -46,7 +46,7 @@ from localgate.core.key_policy import NETWORK_ACCESS, QUOTA_PERIODS, as_utc, is_
 from localgate.core.netinfo import is_loopback_host, share_urls
 from localgate.core.passwords import password_problem
 from localgate.db.engine import current_revision, init_models, make_engine, make_session_factory
-from localgate.db.repositories.keys import APIKeyRepository
+from localgate.db.repositories.keys import APIKeyRepository, RevokeOutcome
 from localgate.db.repositories.usage import UsageRepository
 from localgate.db.repositories.users import UserRepository, normalize_email
 
@@ -120,6 +120,20 @@ def _settings() -> Settings:
     except Exception as exc:  # noqa: BLE001 — pydantic raises ValidationError; any of it is fatal
         typer.secho(f"Configuration error:\n{exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from exc
+
+
+def _check_backend_types(*backend_types: str) -> None:
+    """Fail before starting a command that needs an unregistered backend."""
+    installed = available_backends()
+    for backend_type in backend_types:
+        if backend_type not in installed:
+            typer.secho(
+                f"Configuration error:\nUnknown backend_type {backend_type!r}. "
+                f"Available: {', '.join(installed) or '(none)'}",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=2)
 
 
 # --------------------------------------------------------------------- admin key
@@ -256,6 +270,8 @@ def serve(
         raise typer.Exit(code=2)
     new_admin_key = _ensure_admin_key()
     settings = _settings()
+    # Validate in the parent even when reload/workers create the app in a child.
+    _check_backend_types(settings.backend_type, *(spec.type for spec in settings.backends))
     # Sharing is the point of a gateway, so it's the default — unless the address
     # was chosen explicitly (--host, LOCALGATE_HOST) or --local asks for this machine only.
     sharing = share if share is not None else "host" not in settings.model_fields_set
@@ -399,12 +415,15 @@ def _print_share_box(
 
 
 @app.command()
-def health() -> None:
+def health(
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
+) -> None:
     """Check that the backend(s) and the database are actually reachable."""
     settings = _settings()
     exit_code = 0
 
     if settings.backends:
+        _check_backend_types(*(spec.type for spec in settings.backends))
         targets = [
             (
                 f"{spec.name} ({spec.type} at {spec.url})"
@@ -420,6 +439,7 @@ def health() -> None:
             for spec in settings.backends
         ]
     else:
+        _check_backend_types(settings.backend_type)
         targets = [
             (
                 settings.backend_label,
@@ -455,6 +475,39 @@ def health() -> None:
         return results, db_error, revision
 
     backend_results, db_error, revision = _run(check())
+    dialect = resolve_database_url(settings).split("://", 1)[0]
+    if any(not ok for ok, _ in backend_results) or db_error is not None:
+        exit_code = 1
+
+    if as_json:
+        names = (
+            [spec.name for spec in settings.backends]
+            if settings.backends
+            else [settings.backend_label]
+        )
+        typer.echo(
+            json.dumps(
+                {
+                    "backends": [
+                        {
+                            "name": name,
+                            "reachable": backend_ok,
+                            "models": models,
+                        }
+                        for name, (backend_ok, models) in zip(names, backend_results, strict=True)
+                    ],
+                    "database": {
+                        "dialect": dialect,
+                        "connected": db_error is None,
+                        "migration": revision,
+                        "error": db_error,
+                    },
+                    "admin_key_is_default": settings.uses_insecure_admin_key,
+                },
+                indent=2,
+            )
+        )
+        raise typer.Exit(code=exit_code)
 
     for (label, _), (backend_ok, models) in zip(targets, backend_results, strict=True):
         if backend_ok:
@@ -469,7 +522,6 @@ def health() -> None:
             )
             exit_code = 1
 
-    dialect = resolve_database_url(settings).split("://", 1)[0]
     if db_error is not None:
         typer.secho(f"✗ database {db_error}", fg=typer.colors.RED)
         exit_code = 1
@@ -1217,7 +1269,9 @@ def _resolve_gateway_url(url: str) -> str:
 
 
 @app.command()
-def whoami() -> None:
+def whoami(
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
+) -> None:
     """Show usage stats for the currently logged-in gateway key."""
     creds = _read_gateway_creds()
     if creds is None:
@@ -1240,6 +1294,10 @@ def whoami() -> None:
     except httpx.HTTPError as exc:
         typer.secho(f"Could not reach gateway: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=6) from exc
+
+    if as_json:
+        typer.echo(json.dumps({"gateway": base, "usage": data}, indent=2))
+        return
 
     typer.echo(f"Gateway   {base}")
     if data.get("name"):
@@ -1285,6 +1343,7 @@ def _interactive() -> bool:
 
 def _local_backend_up(settings: Settings) -> bool:
     """Whether this machine's model server (Ollama by default) answers."""
+    _check_backend_types(settings.backend_type)
 
     async def check() -> bool:
         backend = get_backend(settings.backend_type, settings.backend_url, timeout=3.0)
@@ -1584,6 +1643,7 @@ def code(
             err=True,
         )
     else:
+        _check_backend_types(settings.backend_type)
         backend = get_backend(
             settings.backend_type,
             settings.backend_url,
@@ -1782,8 +1842,13 @@ def bench_agent(
     """
     from localgate.agent.bench import TASKS, TaskResult, run_bench  # noqa: PLC0415
 
+    if json_out is not None and not json_out.parent.is_dir():
+        typer.secho(f"Not a directory: {json_out.parent}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
     settings = _settings()
     targets = list(models) if models else [settings.resolve_model(None)]
+    _check_backend_types(settings.backend_type)
     backend = get_backend(
         settings.backend_type,
         settings.backend_url,
@@ -1894,7 +1959,7 @@ def voice_say(
             typer.echo(f"wrote {out}")
         else:
             play_wav(audio)
-    except (VoiceUnavailable, ValueError) as exc:
+    except (VoiceUnavailable, ValueError, OSError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
 
@@ -2166,14 +2231,16 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
     """Revoke a key. Its usage history is kept."""
     settings = _settings()
 
-    async def revoke(session: Any) -> bool:
+    async def revoke(session: Any) -> RevokeOutcome:
         return await APIKeyRepository(session).revoke(key_id)
 
-    if not _run(_with_session(settings, revoke)):
+    outcome = _run(_with_session(settings, revoke))
+    if outcome == "not_found":
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
-    _audit_cli(settings, "key.revoked", key_id)
+    if outcome == "revoked":
+        _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 

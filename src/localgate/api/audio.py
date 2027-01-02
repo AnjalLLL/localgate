@@ -80,6 +80,7 @@ class SpeechRequest(BaseModel):
     voice: str | None = None
     model: str | None = None  # accepted for OpenAI SDK compatibility; Piper has one engine
     response_format: str | None = None
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
 
 
 @router.post("/v1/audio/speech")
@@ -96,7 +97,7 @@ async def speech(
     # OpenAI voice names ("alloy", ...) mean nothing to Piper: use the default.
     voice = body.voice if body.voice and "-" in body.voice else None
     try:
-        audio = await engine.synthesize(body.input, voice)
+        audio = await engine.synthesize(body.input, voice, body.speed)
     except VoiceUnavailable as exc:
         raise VoiceNotAvailable(str(exc), code="voice_not_installed") from exc
     except ValueError as exc:

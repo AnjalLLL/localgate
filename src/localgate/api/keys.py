@@ -264,9 +264,11 @@ async def revoke_key(
     key, and deleting it would silently rewrite the history the usage dashboard
     reports.
     """
-    if not await APIKeyRepository(session).revoke(key_id):
+    outcome = await APIKeyRepository(session).revoke(key_id)
+    if outcome == "not_found":
         raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
-    await audit(request, "key.revoked", key_id)
+    if outcome == "revoked":
+        await audit(request, "key.revoked", key_id)
     return {"id": key_id, "revoked": True}
 
 

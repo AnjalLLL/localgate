@@ -69,6 +69,18 @@ async def create_completion(
         raise InvalidRequestError(
             "`echo` is not supported on /v1/completions.", code="unsupported_parameter"
         )
+    if body.best_of not in (None, 1):
+        raise InvalidRequestError(
+            "`best_of` must be 1 on /v1/completions.", code="unsupported_parameter"
+        )
+    if body.logprobs is not None:
+        raise InvalidRequestError(
+            "`logprobs` is not supported on /v1/completions.", code="unsupported_parameter"
+        )
+    if body.suffix:
+        raise InvalidRequestError(
+            "`suffix` must be empty on /v1/completions.", code="unsupported_parameter"
+        )
     prompts = body.prompts()
     if not prompts:
         raise InvalidRequestError("`prompt` is an empty list. Send at least one prompt.")
@@ -78,7 +90,10 @@ async def create_completion(
             'request, or leave out "stream".'
         )
 
-    payload = body.model_dump(exclude_none=True, exclude={"prompt", "stream", "n", "echo"})
+    payload = body.model_dump(
+        exclude_none=True,
+        exclude={"prompt", "stream", "n", "echo", "best_of", "logprobs", "suffix"},
+    )
     payload |= {"model": model, "messages": _as_chat(prompts[0]), "stream": body.stream}
     clamp_max_tokens(api_key, payload)
     targets = await request.app.state.pool.route(model)

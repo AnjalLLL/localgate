@@ -62,6 +62,88 @@ def test_backends_lists_the_installed_adapters(env):
     assert "vllm" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["health"],
+        ["serve", "--local"],
+        ["serve", "--local", "--reload"],
+        ["serve", "--local", "--workers", "2"],
+        ["code", "hello", "--local"],
+        ["bench", "agent"],
+    ],
+)
+def test_bad_backend_type_is_a_configuration_error(env, monkeypatch, args):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    start_server = mock.Mock()
+    monkeypatch.setattr("uvicorn.run", start_server)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Configuration error" in result.stderr
+    assert "'olama'" in result.stderr
+    assert "ollama" in result.stderr
+    assert "Traceback" not in result.output
+    start_server.assert_not_called()
+
+
+@pytest.mark.parametrize("args", [["health"], ["serve", "--local", "--reload"]])
+def test_bad_pool_backend_type_is_a_configuration_error(env, monkeypatch, args):
+    monkeypatch.setenv(
+        "LOCALGATE_BACKENDS",
+        json.dumps([{"name": "typo", "type": "olama", "url": "http://localhost:11434"}]),
+    )
+    start_server = mock.Mock()
+    monkeypatch.setattr("uvicorn.run", start_server)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Configuration error" in result.stderr
+    assert "'olama'" in result.stderr
+    assert "ollama" in result.stderr
+    assert "Traceback" not in result.output
+    start_server.assert_not_called()
+
+
+def test_bad_backend_type_in_an_interactive_session(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    monkeypatch.setattr("localgate.cli._interactive", lambda: True)
+    result = runner.invoke(app, ["code"])
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Unknown backend_type 'olama'" in result.stderr
+
+
+def test_bad_backend_type_does_not_block_diagnostics(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    backends = runner.invoke(app, ["backends"])
+    assert backends.exit_code == 0
+    assert "ollama" in backends.stdout
+    doctor = runner.invoke(app, ["doctor"])
+    assert "olama" in doctor.stdout
+    assert "database" in doctor.stdout
+    assert "Configuration error" not in doctor.output
+    assert "Traceback" not in doctor.output
+
+
+def test_bench_rejects_missing_json_directory_before_running(env, monkeypatch):
+    run_bench = mock.AsyncMock(return_value=[])
+    monkeypatch.setattr("localgate.agent.bench.run_bench", run_bench)
+
+    result = runner.invoke(app, ["bench", "agent", "--json", "missing-folder/results.json"])
+
+    run_bench.assert_not_awaited()
+    assert result.exit_code == 2
+    assert "missing-folder" in result.stderr
+
+
+def test_voice_say_reports_missing_output_directory(env, monkeypatch):
+    monkeypatch.setattr("localgate.voice.tts.PiperTTS.synthesize_sync", lambda *args: b"audio")
+
+    result = runner.invoke(app, ["voice", "say", "hi", "--out", "missing-folder/hi.wav"])
+
+    assert result.exit_code == 1
+    assert "missing-folder" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_db_upgrade_then_current(env):
     upgrade = runner.invoke(app, ["db", "upgrade"])
     assert upgrade.exit_code == 0
@@ -163,6 +245,22 @@ def test_keys_revoke(env):
 
     after = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)
     assert after[0]["revoked"] is True
+
+
+def test_revoking_a_key_twice_is_audited_once(env):
+    import json
+
+    assert runner.invoke(app, ["keys", "create", "--name", "doomed"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+
+    events = json.loads(runner.invoke(app, ["audit", "--json"]).stdout)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "key.revoked", key_id),
+        ("cli", "key.created", key_id),
+    ]
 
 
 def test_revoking_an_unknown_key_fails_loudly(env):
@@ -980,3 +1078,28 @@ def test_init_dry_run_keeps_existing_admin_key_and_force_writes_new(tmp_path, mo
     assert "[dry-run] Would write a new admin key to env file (0600)." in result.stdout
     assert (config / "localgate.env").read_text(encoding="utf-8") == "LOCALGATE_ADMIN_KEY=file-key\n"
     assert not data.exists()
+
+
+def test_health_json_reports_backends_and_database(env):
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["backends"]
+    assert all("name" in b and isinstance(b["reachable"], bool) for b in payload["backends"])
+    assert payload["database"]["connected"] is True
+    assert payload["database"]["dialect"].startswith("sqlite")
+    assert "✓" not in result.stdout
+
+
+def test_health_json_keeps_nonzero_exit_on_unreachable_backend(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "ollama")
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://127.0.0.1:1")
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert all(b["reachable"] is False for b in payload["backends"])
+    assert "unreachable" not in result.stdout
