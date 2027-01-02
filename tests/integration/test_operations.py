@@ -579,17 +579,17 @@ async def test_metrics_reports_a_down_backend(client, app, monkeypatch):
 
 async def test_metrics_does_not_hang_on_a_hanging_backend(client, app, monkeypatch):
     """A backend that never answers counts as down within the bounded timeout."""
-    from unittest.mock import patch
-
     metrics.backend_up.set(1)
+    wait_for = asyncio.wait_for
 
     async def hang_forever() -> bool:
         await asyncio.sleep(60)
         return True
 
     monkeypatch.setattr(app.state.backend, "health", hang_forever)
-    with patch("localgate.api.health.asyncio.wait_for", side_effect=asyncio.TimeoutError):
-        resp = await client.get("/metrics")
+    # The real timeout, only shorter than the route's 3 seconds.
+    monkeypatch.setattr(asyncio, "wait_for", lambda check, timeout: wait_for(check, 0.05))
+    resp = await wait_for(client.get("/metrics"), 2)
     assert resp.status_code == 200
     assert "localgate_backend_up 0.0" in resp.text
 

@@ -208,9 +208,9 @@ Anthropic's API, from `message_start` to `message_stop`. The `input_tokens` in `
 localgate's own count; `message_delta`, near the end, has the backend's. When the backend fails
 midway, the last event is `error`, and there is no `message_stop`.
 
-Only text is supported so far. Any other field, such as `tools` or `stop_sequences`, gives a 400 that names it, and so does an image or a tool call in `messages`. Fields
-that are `null`, `false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and
-`cache_control` are ignored.
+Only text is supported so far. Any other field, such as `tools` or `stop_sequences`, gives a 400
+that names it, and so does an image or a tool call in `messages`. Fields that are `null`,
+`false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and `cache_control` are ignored.
 
 Errors have the statuses of the [table above](#errors) and Anthropic's shape:
 

@@ -476,9 +476,7 @@ def health(
                             "reachable": backend_ok,
                             "models": models,
                         }
-                        for name, (backend_ok, models) in zip(
-                            names, backend_results, strict=True
-                        )
+                        for name, (backend_ok, models) in zip(names, backend_results, strict=True)
                     ],
                     "database": {
                         "dialect": dialect,

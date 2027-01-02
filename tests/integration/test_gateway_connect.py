@@ -2,9 +2,8 @@
 connection (with messages that say what to do), and the REPL's /connect."""
 
 import io
-import socket
-
 import json
+import socket
 
 import pytest
 from httpx import ASGITransport
@@ -166,7 +165,8 @@ def test_whoami_json_reports_gateway_and_usage_without_api_key(monkeypatch):
     secret = "lg_super_secret_value"
     monkeypatch.setattr(gateway_client, "read_creds", lambda: ("http://gateway.local:8000", secret))
     monkeypatch.setattr(
-        cli_module, "_run",
+        cli_module,
+        "_run",
         lambda coro: {"name": "ci-key", "request_count": 7, "total_tokens": 42, "limits": {}},
     )
     result = CliRunner().invoke(cli_app, ["whoami", "--json"])
