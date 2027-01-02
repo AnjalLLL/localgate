@@ -272,7 +272,6 @@ curl http://localhost:8000/v1/audio/speech \
 | `voice` | Optional Piper voice name (for example `en_US-lessac-medium`). OpenAI voice names without a hyphen (such as `alloy`) fall back to `LOCALGATE_VOICE_TTS_VOICE` |
 | `model` | Optional. Accepted for OpenAI SDK compatibility |
 | `response_format` | Optional. Only `wav` is supported; any other value returns `400` (`unsupported_format`) |
-| `speed` | Optional. Speech speed from `0.25` to `4.0` (default `1.0`); values outside that range return `422` |
 
 Returns `audio/wav` bytes with `Cache-Control: no-store`. If the requested voice is not installed
 and `LOCALGATE_VOICE_AUTO_DOWNLOAD=true`, Piper downloads it on first use.

@@ -24,8 +24,8 @@ class FakeTTS:
     def __init__(self):
         self.calls = []
 
-    async def synthesize(self, text, voice=None, speed=1.0):
-        self.calls.append((text, voice, speed))
+    async def synthesize(self, text, voice=None):
+        self.calls.append((text, voice))
         return wav_bytes()
 
 
@@ -46,31 +46,11 @@ async def test_speech_returns_wav_and_maps_openai_voice_names(app, client, auth_
     assert resp.status_code == 200 and resp.headers["content-type"] == "audio/wav"
     assert resp.content.startswith(b"RIFF")
     # "alloy" is an OpenAI voice name; Piper falls back to its default voice.
-    assert app.state.tts.calls == [("hi", None, 1.0)]
+    assert app.state.tts.calls == [("hi", None)]
     await client.post(
         "/v1/audio/speech", headers=auth_headers, json={"input": "hi", "voice": "en_GB-alan-low"}
     )
-    assert app.state.tts.calls[-1] == ("hi", "en_GB-alan-low", 1.0)
-
-
-@pytest.mark.parametrize("speed", [0.25, 1.5, 2.0, 4.0])
-async def test_speech_speed_is_forwarded(app, client, auth_headers, speed):
-    app.state.tts = FakeTTS()
-    resp = await client.post(
-        "/v1/audio/speech", headers=auth_headers, json={"input": "hi", "speed": speed}
-    )
-    assert resp.status_code == 200
-    assert app.state.tts.calls == [("hi", None, speed)]
-
-
-@pytest.mark.parametrize("speed", [0.1, 0.24, 4.1, 5.0])
-async def test_speech_speed_out_of_range_is_422(app, client, auth_headers, speed):
-    app.state.tts = FakeTTS()
-    resp = await client.post(
-        "/v1/audio/speech", headers=auth_headers, json={"input": "hi", "speed": speed}
-    )
-    assert resp.status_code == 422
-    assert app.state.tts.calls == []
+    assert app.state.tts.calls[-1] == ("hi", "en_GB-alan-low")
 
 
 async def test_speech_rejects_other_formats_and_requires_a_key(app, client, auth_headers):

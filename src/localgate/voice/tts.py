@@ -151,7 +151,7 @@ class PiperTTS:
             self._voices[name] = voice
             return voice
 
-    def synthesize_sync(self, text: str, voice: str | None = None, speed: float = 1.0) -> bytes:
+    def synthesize_sync(self, text: str, voice: str | None = None) -> bytes:
         text = text.strip()[:MAX_TTS_CHARS]
         if not text:
             raise ValueError("nothing to say")
@@ -159,34 +159,22 @@ class PiperTTS:
         engine = self.engine
         if engine == "python":
             piper_voice = self._load(name)
-            from piper.config import SynthesisConfig  # noqa: PLC0415
-
             buffer = io.BytesIO()
             with wave.open(buffer, "wb") as wav:
-                piper_voice.synthesize_wav(
-                    text, wav, syn_config=SynthesisConfig(length_scale=1.0 / speed)
-                )
+                piper_voice.synthesize_wav(text, wav)
             return buffer.getvalue()
         if engine == "executable":
-            return self._synthesize_with_executable(text, name, speed)
+            return self._synthesize_with_executable(text, name)
         raise VoiceUnavailable(f"Piper is not installed. {INSTALL_HINT}")
 
-    def _synthesize_with_executable(self, text: str, name: str, speed: float = 1.0) -> bytes:
+    def _synthesize_with_executable(self, text: str, name: str) -> bytes:
         model = ensure_voice(name, self.directory, download=False)
         executable = _piper_executable()
         assert executable is not None
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "speech.wav"
             completed = subprocess.run(  # noqa: S603 — fixed argv, text on stdin
-                [
-                    executable,
-                    "--model",
-                    str(model),
-                    "--length_scale",
-                    str(1.0 / speed),
-                    "--output_file",
-                    str(out),
-                ],
+                [executable, "--model", str(model), "--output_file", str(out)],
                 input=text.encode("utf-8"),
                 capture_output=True,
                 timeout=120,
@@ -197,8 +185,8 @@ class PiperTTS:
                 raise VoiceUnavailable(f"piper failed: {detail or completed.returncode}")
             return out.read_bytes()
 
-    async def synthesize(self, text: str, voice: str | None = None, speed: float = 1.0) -> bytes:
-        return await asyncio.to_thread(self.synthesize_sync, text, voice, speed)
+    async def synthesize(self, text: str, voice: str | None = None) -> bytes:
+        return await asyncio.to_thread(self.synthesize_sync, text, voice)
 
 
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
