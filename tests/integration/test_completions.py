@@ -29,7 +29,18 @@ async def test_the_backends_finish_reason_is_returned(app, client, auth_headers,
     assert choice == {"index": 0, "text": "Once upon", "finish_reason": returned}
 
 
-@pytest.mark.parametrize(("extra", "field"), [({"n": 3}, "n"), ({"echo": True}, "echo")])
+@pytest.mark.parametrize(
+    ("extra", "field"),
+    [
+        ({"n": 3}, "n"),
+        ({"echo": True}, "echo"),
+        ({"best_of": 2}, "best_of"),
+        ({"logprobs": 0}, "logprobs"),
+        ({"logprobs": 2}, "logprobs"),
+        ({"logprobs": 0.5}, "logprobs"),
+        ({"suffix": "world"}, "suffix"),
+    ],
+)
 async def test_unsupported_parameters_are_refused(app, client, auth_headers, extra, field):
     response = await client.post(
         "/v1/completions",
@@ -42,11 +53,16 @@ async def test_unsupported_parameters_are_refused(app, client, auth_headers, ext
     assert app.state.backend.calls == []
 
 
-@pytest.mark.parametrize("unused", [{"n": 1, "echo": False}, {"n": None, "echo": None}])
+@pytest.mark.parametrize(
+    "unused",
+    [
+        {"n": 1, "echo": False, "best_of": 1, "suffix": ""},
+        {"n": None, "echo": None, "best_of": None, "logprobs": None, "suffix": None},
+    ],
+)
 async def test_noop_parameters_are_accepted(app, client, auth_headers, unused):
     response = await client.post(
         "/v1/completions", headers=auth_headers, json={"prompt": "hello", **unused}
     )
     assert response.status_code == 200
-    assert "n" not in app.state.backend.calls[-1]
-    assert "echo" not in app.state.backend.calls[-1]
+    assert unused.keys().isdisjoint(app.state.backend.calls[-1])

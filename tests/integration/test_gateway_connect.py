@@ -2,6 +2,7 @@
 connection (with messages that say what to do), and the REPL's /connect."""
 
 import io
+import json
 import socket
 
 import pytest
@@ -155,6 +156,26 @@ def test_model_names_match_with_or_without_latest():
     assert gateway_client.match_model("qwen2.5-coder:7b", available) == "qwen2.5-coder:7b"
     assert gateway_client.match_model("llama3:latest", ["llama3"]) == "llama3"
     assert gateway_client.match_model("phi4", available) is None
+
+
+def test_whoami_json_reports_gateway_and_usage_without_api_key(monkeypatch):
+    from localgate import cli as cli_module
+    from localgate import gateway_client
+
+    secret = "lg_super_secret_value"
+    monkeypatch.setattr(gateway_client, "read_creds", lambda: ("http://gateway.local:8000", secret))
+    monkeypatch.setattr(
+        cli_module,
+        "_run",
+        lambda coro: {"name": "ci-key", "request_count": 7, "total_tokens": 42, "limits": {}},
+    )
+    result = CliRunner().invoke(cli_app, ["whoami", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["gateway"] == "http://gateway.local:8000"
+    assert payload["usage"]["request_count"] == 7
+    assert secret not in result.output
+    assert "Gateway" not in result.stdout
 
 
 def test_whoami_hint_does_not_tell_people_to_pass_the_key(monkeypatch):

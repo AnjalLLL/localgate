@@ -1,8 +1,11 @@
 """Health, metrics, caching, export, and the OpenAI-compatible surface routes."""
 
+import asyncio
+
 import pytest
 
 from localgate.app import create_app
+from localgate.core import metrics
 from localgate.db.repositories.keys import APIKeyRepository
 
 # ------------------------------------------------------------------ health
@@ -547,3 +550,63 @@ def test_database_url_redaction_hides_the_password():
     redacted = redact_database_url("postgresql+asyncpg://user:hunter2@host/db")
     assert "hunter2" not in redacted
     assert "host/db" in redacted
+
+
+async def test_metrics_reflects_backend_without_a_prior_health_call(client, app, monkeypatch):
+    """Prometheus scrapes must not depend on somebody opening /health first."""
+    metrics.backend_up.set(0)
+
+    async def reachable() -> bool:
+        return True
+
+    monkeypatch.setattr(app.state.backend, "health", reachable)
+    resp = await client.get("/metrics")
+    assert resp.status_code == 200
+    assert "localgate_backend_up 1.0" in resp.text
+
+
+async def test_metrics_reports_a_down_backend(client, app, monkeypatch):
+    metrics.backend_up.set(1)
+
+    async def unreachable() -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.backend, "health", unreachable)
+    resp = await client.get("/metrics")
+    assert resp.status_code == 200
+    assert "localgate_backend_up 0.0" in resp.text
+
+
+async def test_metrics_does_not_hang_on_a_hanging_backend(client, app, monkeypatch):
+    """A backend that never answers counts as down within the bounded timeout."""
+    metrics.backend_up.set(1)
+    wait_for = asyncio.wait_for
+
+    async def hang_forever() -> bool:
+        await asyncio.sleep(60)
+        return True
+
+    monkeypatch.setattr(app.state.backend, "health", hang_forever)
+    # The real timeout, only shorter than the route's 3 seconds.
+    monkeypatch.setattr(asyncio, "wait_for", lambda check, timeout: wait_for(check, 0.05))
+    resp = await wait_for(client.get("/metrics"), 2)
+    assert resp.status_code == 200
+    assert "localgate_backend_up 0.0" in resp.text
+
+
+async def test_metrics_disabled_does_not_check_the_backend(settings, tmp_path, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    settings.metrics_enabled = False
+    app = create_app(settings, database_config_path=tmp_path / "cfg.json")
+
+    async def must_not_run() -> bool:
+        raise AssertionError("/metrics must not check the backend when disabled")
+
+    async with (
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        monkeypatch.setattr(app.state.backend, "health", must_not_run)
+        resp = await client.get("/metrics")
+    assert resp.status_code == 404
