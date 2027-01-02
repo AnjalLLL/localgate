@@ -32,7 +32,7 @@ return {1, '0'}
 """
 
 
-def _client(url: str) -> Any:
+def redis_client(url: str, **options: Any) -> Any:
     try:
         import redis.asyncio as aioredis  # noqa: PLC0415
     except ImportError as exc:  # pragma: no cover — depends on the optional extra
@@ -40,14 +40,14 @@ def _client(url: str) -> Any:
             "LOCALGATE_REDIS_URL is set but the redis client isn't installed: "
             "pip install 'localgate[redis]'"
         ) from exc
-    return aioredis.from_url(url, decode_responses=True)
+    return aioredis.from_url(url, decode_responses=True, **options)
 
 
 class RedisRateLimiter:
     """The same sliding window as `RateLimiter`, kept in Redis."""
 
     def __init__(self, url: str, window_seconds: int = 60, prefix: str = "localgate:rl:") -> None:
-        self.redis = _client(url)
+        self.redis = redis_client(url)
         self.window_seconds = window_seconds
         self.prefix = prefix
         self._script = self.redis.register_script(_WINDOW_SCRIPT)
@@ -72,7 +72,7 @@ class RedisKeyLeases:
     a key at its limit forever."""
 
     def __init__(self, url: str, ttl: float = 900.0, prefix: str = "localgate:inflight:") -> None:
-        self.redis = _client(url)
+        self.redis = redis_client(url)
         self.ttl = ttl
         self.prefix = prefix
 

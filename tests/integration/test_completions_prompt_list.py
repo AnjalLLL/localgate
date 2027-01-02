@@ -123,3 +123,40 @@ async def test_a_list_of_one_can_be_streamed(app, client, auth_headers):
 
     assert resp.headers["content-type"].startswith("text/event-stream")
     assert app.state.backend.calls[-1]["messages"] == [{"role": "user", "content": "hello"}]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "texts"),
+    [
+        ([15339, 1917], ["hello world"]),  # one list of ids is one prompt
+        ([[15339], [1917]], ["hello", " world"]),  # a list of lists is several prompts
+    ],
+)
+async def test_token_ids_are_decoded_into_prompts(app, client, auth_headers, prompt, texts):
+    _answers(app)
+
+    resp = await _complete(client, auth_headers, prompt)
+
+    assert resp.status_code == 200
+    assert [
+        message["content"] for call in app.state.backend.calls for message in call["messages"]
+    ] == texts
+    assert [(c["index"], c["text"]) for c in resp.json()["choices"]] == [
+        (i, text.upper()) for i, text in enumerate(texts)
+    ]
+
+
+@pytest.mark.parametrize("prompt", [[15339, 100256], [[15339], [-1]]])
+async def test_an_unknown_token_id_in_a_prompt_is_a_400(
+    app, client, auth_headers, admin_headers, api_key, prompt
+):
+    _answers(app)
+
+    resp = await _complete(client, auth_headers, prompt)
+
+    assert resp.status_code == 400
+    assert resp.json()["error"]["type"] == "invalid_request_error"
+    assert "cl100k_base" in resp.json()["error"]["message"]
+    assert app.state.backend.calls == []
+    usage = (await client.get(f"/admin/usage/{api_key[0]}", headers=admin_headers)).json()
+    assert usage["request_count"] == 0

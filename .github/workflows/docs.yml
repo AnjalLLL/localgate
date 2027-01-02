@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: [docs/**, mkdocs.yml]
+  pull_request:
+    paths: [docs/**, mkdocs.yml, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:
@@ -11,13 +13,27 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  MKDOCS_MATERIAL_VERSION: "9.5.49"
+
 jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install mkdocs-material==${{ env.MKDOCS_MATERIAL_VERSION }}
+      - run: mkdocs build --strict
+
   deploy:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v7
-      - run: pip install mkdocs-material==9.5.49
+      - run: pip install mkdocs-material==${{ env.MKDOCS_MATERIAL_VERSION }}
       - run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@v5
         with: { path: site }

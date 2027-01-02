@@ -45,7 +45,7 @@ A request for `model: "fast"` is forwarded as `phi4-mini`. Aliases also appear i
 
 | Setting | Default | Description |
 |---|---|---|
-| `LOCALGATE_DATABASE_URL` | `sqlite+aiosqlite:///./localgate.db` | Any SQLAlchemy **async** URL. |
+| `LOCALGATE_DATABASE_URL` | `localgate.db` in the data directory | Any SQLAlchemy **async** URL. |
 
 The driver must be an async one — `postgresql+asyncpg://`, not `postgresql://`. See
 [Database Setup](database-setup.md), which also covers the Neon-specific gotchas.
@@ -76,7 +76,7 @@ range. [RAG Memory](rag-memory.md) explains how to tune it against your own logs
 |---|---|---|
 | `LOCALGATE_CACHE_ENABLED` | `false` | Serve identical prompts from cache. |
 | `LOCALGATE_CACHE_TTL_SECONDS` | `300` | Entry lifetime. `0` means never expire. |
-| `LOCALGATE_CACHE_MAX_ENTRIES` | `512` | Bound on cache size; least-recently-used entries are evicted. |
+| `LOCALGATE_CACHE_MAX_ENTRIES` | `512` | Bound on cache size; least-recently-used entries are evicted. Not used with Redis (see below). |
 
 **Caching is off by default, and that is deliberate.** Two identical requests at
 `temperature=0.8` are *supposed* to produce different completions; a cache returns the
@@ -101,6 +101,19 @@ the bookkeeping.
 The cache is per-process. Multiple workers means multiple independent caches — correct,
 just less effective.
 
+**With `LOCALGATE_REDIS_URL` set, all workers share one cache in Redis,** and it survives a
+restart:
+
+- **Replies are stored in Redis as plain text**, under `localgate:cache:`, until they expire.
+  Prompts are stored only as part of a hash, the entry's name. Nothing is stored for a key
+  whose conversations aren't stored; its requests skip the cache.
+- **Redis bounds the size**, not `LOCALGATE_CACHE_MAX_ENTRIES`: set its `maxmemory`, with
+  `allkeys-lru` as the `maxmemory-policy`. That matters most when
+  `LOCALGATE_CACHE_TTL_SECONDS` is `0`, since nothing expires then.
+- **If Redis is down or slow, the lookup is a miss** after a second at most. The rate limits
+  are in Redis too, though, and a request that can't be counted fails.
+- `/health` shows `"shared": true` with the hits and misses of the worker that answers.
+
 ## Coding agent
 
 | Setting | Default | Description |
@@ -111,8 +124,23 @@ just less effective.
 | `LOCALGATE_AGENT_SANDBOX` | `auto` | `auto` picks the strongest available sandbox for `run_command` (`seatbelt` on macOS, `bubblewrap` on Linux, then `docker`/`podman`). Name one to require it, or `off`. |
 | `LOCALGATE_AGENT_SANDBOX_IMAGE` | `python:3.12-slim` | Image for the Docker/Podman sandbox. Use one with your project's toolchain. |
 | `LOCALGATE_TOOL_TIMEOUT_COMMAND` | `120` | Default seconds before a sandboxed command is stopped. |
-| `LOCALGATE_TOOL_TIMEOUT_SEARCH` / `_READ` / `_WRITE` / `_DELEGATE` | `20` / `30` / `60` / `180` | Per-tool timeouts. |
+| `LOCALGATE_TOOL_TIMEOUT_SEARCH` | `20` | Seconds before a web search tool call is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_READ` | `30` | Seconds before a read-only tool call is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_WRITE` | `60` | Seconds before a tool call that creates, edits or deletes a file is stopped. |
+| `LOCALGATE_TOOL_TIMEOUT_DELEGATE` | `180` | Seconds a delegated sub-agent may run before it is stopped. |
 | `LOCALGATE_TOOL_LOGGING_ENABLED` | `true` | Store a redacted log of every agent tool call (shown in the dashboard's Agent runs page). |
+
+### caniollama compatibility data
+
+The `localgate code` model picker can annotate models with tool-calling pass rates from a
+caniollama compatibility registry. Lookups are read-only, cached in memory for five minutes,
+and best-effort: a missing or unreachable registry never blocks the picker.
+
+| Setting | Default | Description |
+|---|---|---|
+| `LOCALGATE_CANIOLLAMA_ENABLED` | `true` | Include registry compatibility data in the model picker; `false` skips all lookups. |
+| `LOCALGATE_CANIOLLAMA_REGISTRY_URL` | `http://localhost:8001` | Base URL of the compatibility registry queried for model reports. |
+| `LOCALGATE_CANIOLLAMA_TIMEOUT` | `1.5` | Seconds to wait for a registry response before treating the model as having no data. |
 
 ## Web search
 
@@ -166,7 +194,7 @@ Rate limits are per-process unless `LOCALGATE_REDIS_URL` is set (see below).
 | `LOCALGATE_ADMIN_ALLOWED_NETWORKS` | loopback, private LANs, Tailscale, IPv6 ULA | Who may reach the dashboard, `/admin`, `/docs` and `/metrics` (CIDRs, comma-separated, or `*`). The `/v1` API is reachable wherever the port is. Behind a reverse proxy, run `serve --proxy-headers --forwarded-allow-ips <proxy>` so real client addresses are seen. |
 | `LOCALGATE_PUBLIC_URL` | *(none)* | The address devices use when it isn't this machine's (a tunnel or a domain). Shown first on the Share page. |
 | `LOCALGATE_BACKENDS` | *(empty)* | Several inference servers behind one gateway, as JSON: `[{"name": "big-gpu", "type": "ollama", "url": "http://10.0.0.5:11434", "models": ["llama3:70b"], "max_concurrent": 4}]`. Requests go to a backend that serves the model, least busy first, with failover. Empty: one backend from `BACKEND_TYPE`/`BACKEND_URL`. |
-| `LOCALGATE_REDIS_URL` | *(none)* | Share rate limits and per-key concurrency across worker processes. Needs `pip install 'localgate[redis]'`. |
+| `LOCALGATE_REDIS_URL` | *(none)* | Share rate limits, per-key concurrency and the prompt cache (if enabled) across worker processes. Needs `pip install 'localgate[redis]'`. |
 | `LOCALGATE_DISCOVERY_ENABLED` | `false` | Announce the gateway on the local network (on with `serve --share`). Needs `pip install 'localgate[discovery]'`. |
 
 See [Sharing your GPU](sharing.md) for the whole setup.

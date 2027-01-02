@@ -1,32 +1,17 @@
 """Rate limits and per-key concurrency shared across worker processes via Redis.
 Runs only when a Redis is reachable (LOCALGATE_TEST_REDIS_URL, default
-redis://localhost:6379/15); skipped otherwise, e.g. in CI."""
+redis://localhost:6379/15), as in the `postgres` job of CI; skipped otherwise."""
 
 import asyncio
-import os
 import uuid
 
 import pytest
 
-redis = pytest.importorskip("redis.asyncio")
+pytest.importorskip("redis.asyncio")
 
 from localgate.core.errors import ServiceBusyError  # noqa: E402
 from localgate.core.scheduler import InferenceScheduler  # noqa: E402
 from localgate.core.shared_limits import RedisKeyLeases, RedisRateLimiter  # noqa: E402
-
-URL = os.environ.get("LOCALGATE_TEST_REDIS_URL", "redis://localhost:6379/15")
-
-
-@pytest.fixture
-async def redis_url():
-    client = redis.from_url(URL)
-    try:
-        await asyncio.wait_for(client.ping(), 1)
-    except Exception:  # noqa: BLE001
-        pytest.skip("no Redis reachable")
-    finally:
-        await client.aclose()
-    return URL
 
 
 async def test_two_workers_share_one_window(redis_url):

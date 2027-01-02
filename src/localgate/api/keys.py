@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.deps import get_session, require_admin
-from localgate.core.errors import InvalidRequestError
+from localgate.core.errors import InvalidRequestError, NotFoundError
 from localgate.core.key_policy import as_utc, is_expired, tokens_this_period
 from localgate.core.logging import get_logger
 from localgate.db.models import APIKey
@@ -62,11 +62,34 @@ class CreateKeyRequest(KeyLimits):
     name: str = Field(..., min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
 
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name must contain more than spaces")
+        return value
+
+    @field_validator("expires_at")
+    @classmethod
+    def _expiry_in_the_future(cls, value: datetime | None) -> datetime | None:
+        """Refuse a new key that is already dead. End a key by updating or revoking it."""
+        if value is not None and as_utc(value) <= datetime.now(timezone.utc):
+            raise ValueError("expires_at must be in the future when a key is created")
+        return value
+
 
 class UpdateKeyRequest(KeyLimits):
     """Partial update: send only what changes; null clears a limit."""
 
+    name: str | None = Field(default=None, min_length=1, max_length=100)
     rate_limit_per_min: int | None = Field(default=None, ge=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("name must contain more than spaces")
+        return value
 
 
 class KeyResponse(BaseModel):
@@ -172,7 +195,7 @@ async def reveal_key(
     repo = APIKeyRepository(session)
     key = await repo.get(key_id)
     if key is None:
-        raise InvalidRequestError(f"No API key with id {key_id!r}.", code="key_not_found")
+        raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
     if key.revoked:
         raise InvalidRequestError("This key is revoked.", code="key_revoked")
     if not settings.api_key_reveal_enabled:
@@ -197,7 +220,7 @@ async def reveal_key(
 async def get_key(key_id: str, session: AsyncSession = Depends(get_session)) -> KeyResponse:
     key = await APIKeyRepository(session).get(key_id)
     if key is None:
-        raise InvalidRequestError(f"No API key with id {key_id!r}.", code="key_not_found")
+        raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
     return KeyResponse.of(key, await _period_usage(session, key))
 
 
@@ -208,20 +231,24 @@ async def update_key(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> KeyResponse:
-    """Change a key's rate limit and other limits without reissuing it. Only the
+    """Change a key's name, rate limit, and other limits without reissuing it. Only the
     fields sent change; null clears a limit."""
     repo = APIKeyRepository(session)
     fields = body.columns(only_set=True)
+    if "name" in body.model_fields_set:
+        if body.name is None:
+            raise InvalidRequestError("name can't be null.", code="invalid_name")
+        fields["name"] = body.name
     if "rate_limit_per_min" in body.model_fields_set:
         if body.rate_limit_per_min is None:
             raise InvalidRequestError("rate_limit_per_min can't be null.", code="invalid_limit")
         fields["rate_limit_per_min"] = body.rate_limit_per_min
     if not await repo.update_policy(key_id, fields):
-        raise InvalidRequestError(f"No API key with id {key_id!r}.", code="key_not_found")
+        raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
 
     key = await repo.get(key_id)
     if key is None:  # pragma: no cover — it was updated one statement ago
-        raise InvalidRequestError(f"No API key with id {key_id!r}.", code="key_not_found")
+        raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
     await session.refresh(key)
     await audit(request, "key.updated", key_id, name=key.name, changes=_loggable(body))
     return KeyResponse.of(key, await _period_usage(session, key))
@@ -238,7 +265,7 @@ async def revoke_key(
     reports.
     """
     if not await APIKeyRepository(session).revoke(key_id):
-        raise InvalidRequestError(f"No API key with id {key_id!r}.", code="key_not_found")
+        raise NotFoundError(f"No API key with id {key_id!r}.", code="key_not_found")
     await audit(request, "key.revoked", key_id)
     return {"id": key_id, "revoked": True}
 

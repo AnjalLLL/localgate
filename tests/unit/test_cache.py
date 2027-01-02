@@ -32,51 +32,51 @@ def test_different_temperature_gets_a_different_key():
     assert cache_key(a) != cache_key(b)
 
 
-def test_hit_and_miss():
+async def test_hit_and_miss():
     cache = PromptCache()
-    assert cache.get("k") is None
-    cache.set("k", {"answer": 42})
-    assert cache.get("k") == {"answer": 42}
+    assert await cache.get("k") is None
+    await cache.set("k", {"answer": 42})
+    assert await cache.get("k") == {"answer": 42}
     assert cache.stats()["hits"] == 1
     assert cache.stats()["misses"] == 1
 
 
-def test_entries_expire_after_the_ttl():
+async def test_entries_expire_after_the_ttl():
     cache = PromptCache(ttl_seconds=1)
-    cache.set("k", {"v": 1})
+    await cache.set("k", {"v": 1})
 
     # Rather than sleeping, age the entry by rewriting its timestamp.
     stored_at, value = cache._entries["k"]
     cache._entries["k"] = (stored_at - 2, value)
 
-    assert cache.get("k") is None
+    assert await cache.get("k") is None
 
 
-def test_ttl_of_zero_means_entries_never_expire():
+async def test_ttl_of_zero_means_entries_never_expire():
     cache = PromptCache(ttl_seconds=0)
-    cache.set("k", {"v": 1})
+    await cache.set("k", {"v": 1})
     cache._entries["k"] = (time.monotonic() - 10_000, {"v": 1})
-    assert cache.get("k") == {"v": 1}
+    assert await cache.get("k") == {"v": 1}
 
 
-def test_eviction_is_least_recently_used():
+async def test_eviction_is_least_recently_used():
     """The cache is bounded, so it must throw something away — and the thing it keeps
     should be the one that is actually being used."""
     cache = PromptCache(max_entries=2)
-    cache.set("a", {"v": "a"})
-    cache.set("b", {"v": "b"})
+    await cache.set("a", {"v": "a"})
+    await cache.set("b", {"v": "b"})
 
-    cache.get("a")  # 'a' is now the more recently used of the two
-    cache.set("c", {"v": "c"})  # forces an eviction
+    await cache.get("a")  # 'a' is now the more recently used of the two
+    await cache.set("c", {"v": "c"})  # forces an eviction
 
-    assert cache.get("a") == {"v": "a"}
-    assert cache.get("c") == {"v": "c"}
-    assert cache.get("b") is None  # 'b' was the least recently used
+    assert await cache.get("a") == {"v": "a"}
+    assert await cache.get("c") == {"v": "c"}
+    assert await cache.get("b") is None  # 'b' was the least recently used
 
 
-def test_hit_rate_reported():
+async def test_hit_rate_reported():
     cache = PromptCache()
-    cache.set("k", {"v": 1})
-    cache.get("k")
-    cache.get("missing")
+    await cache.set("k", {"v": 1})
+    await cache.get("k")
+    await cache.get("missing")
     assert cache.stats()["hit_rate"] == 0.5

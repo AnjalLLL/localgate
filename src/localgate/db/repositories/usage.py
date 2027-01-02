@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import ColumnElement, desc, func, select
+from sqlalchemy import ColumnElement, case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.db.models import APIKey, UsageRecord
+
+
+def _average_latency() -> ColumnElement[float]:
+    """Mean latency of the requests that reached a backend. Cached replies are saved
+    with 0 ms, so they are left out. 0 when there is nothing to average."""
+    timed = case((UsageRecord.cached.is_(False), UsageRecord.latency_ms))
+    return func.coalesce(func.avg(timed), 0)
 
 
 class UsageRepository:
@@ -51,7 +58,7 @@ class UsageRepository:
             func.count(UsageRecord.id),
             func.coalesce(func.sum(UsageRecord.prompt_tokens), 0),
             func.coalesce(func.sum(UsageRecord.completion_tokens), 0),
-            func.coalesce(func.avg(UsageRecord.latency_ms), 0),
+            _average_latency(),
         ).where(UsageRecord.api_key_id == api_key_id)
         request_count, prompt_tokens, completion_tokens, avg_latency = (
             await self.session.execute(stmt)
@@ -70,7 +77,7 @@ class UsageRepository:
         stmt = select(
             func.count(UsageRecord.id),
             func.coalesce(func.sum(UsageRecord.total_tokens), 0),
-            func.coalesce(func.avg(UsageRecord.latency_ms), 0),
+            _average_latency(),
         )
         request_count, total_tokens, avg_latency = (await self.session.execute(stmt)).one()
         return {

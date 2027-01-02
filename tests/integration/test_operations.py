@@ -88,6 +88,19 @@ async def test_metrics_label_the_route_template_not_the_concrete_path(client, au
     assert "some-session-id" not in metrics
 
 
+async def test_model_metrics_use_one_label_for_nested_ids_and_misses(client, auth_headers, app):
+    app.state.settings.model_aliases = {"org/model": "fake-model"}
+    for model, status in [("org/model", 200), ("unknown/team/model", 404), ("models", 404)]:
+        response = await client.get(f"/v1/models/{model}", headers=auth_headers)
+        assert response.status_code == status
+
+    metrics = (await client.get("/metrics")).text
+    assert 'path="/v1/models/{model}"' in metrics
+    assert "org/model" not in metrics
+    assert "unknown/team/model" not in metrics
+    assert "/v1/{model}/{model}" not in metrics
+
+
 async def test_metrics_keep_the_admin_prefix(client, admin_headers):
     """FastAPI reports an included router's route with its *un-prefixed* path, so a naive
     label reads `/keys` — silently merging admin metrics with any same-named public route."""
@@ -292,8 +305,29 @@ async def test_models_lists_the_backend_and_the_aliases(client, auth_headers, ap
     assert "fast" in ids  # a caller passing model:"fast" must see it is a name they can use
 
 
-async def test_models_requires_a_key(client):
-    assert (await client.get("/v1/models")).status_code == 401
+@pytest.mark.parametrize("path", ["/v1/models", "/v1/models/fake-model"])
+async def test_models_requires_a_key(client, path):
+    assert (await client.get(path)).status_code == 401
+
+
+async def test_retrieve_model_matches_list_for_namespaced_ids_and_aliases(
+    client, auth_headers, app
+):
+    async def list_models() -> list[str]:
+        return ["org/model"]
+
+    app.state.backend.list_models = list_models
+    app.state.settings.model_aliases = {"fast": "org/model"}
+    listed = (await client.get("/v1/models", headers=auth_headers)).json()["data"]
+    assert {card["id"] for card in listed} == {"org/model", "fast"}
+    for card in listed:
+        response = await client.get(f"/v1/models/{card['id']}", headers=auth_headers)
+        assert response.status_code == 200
+        retrieved = response.json()
+        # Model cards are timestamped when each request builds them.
+        assert isinstance(retrieved.pop("created"), int)
+        card.pop("created")
+        assert retrieved == card
 
 
 async def test_embeddings_returns_vectors_and_bills_the_key(
@@ -462,6 +496,31 @@ async def test_export_includes_each_keys_limits(client, admin_headers, db_sessio
     assert row is not None and row.key_ciphertext
     assert "key_hash" not in exported and row.key_hash not in resp.text
     assert "key_ciphertext" not in exported and row.key_ciphertext not in resp.text
+
+
+async def test_export_summaries_include_key_id_and_created_at(
+    client, admin_headers, auth_headers, api_key, app
+):
+    app.state.settings.summarize_after_messages = 6
+    other = (
+        await client.post("/admin/keys", headers=admin_headers, json={"name": "other-key"})
+    ).json()
+    other_headers = {"Authorization": f"Bearer {other['api_key']}"}
+
+    for headers in (auth_headers, other_headers):
+        for _ in range(3):
+            resp = await client.post(
+                "/v1/chat/completions",
+                headers={**headers, "X-Session-Id": "shared-session"},
+                json={"model": "fake-model", "messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert resp.status_code == 200, resp.text
+
+    summaries = (await client.get("/admin/export", headers=admin_headers)).json()["summaries"]
+
+    assert len(summaries) == 2
+    assert {summary["api_key_id"] for summary in summaries} == {api_key[0], other["id"]}
+    assert all(summary["created_at"] for summary in summaries)
 
 
 async def test_export_requires_admin(client):

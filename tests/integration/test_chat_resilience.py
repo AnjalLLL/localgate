@@ -204,3 +204,14 @@ async def test_multimodal_content_parts_do_not_break_token_counting(client, auth
         },
     )
     assert resp.status_code == 200
+
+
+async def test_a_null_text_part_counts_as_empty(client, auth_headers):
+    parts = [{"type": "text", "text": None}, {"type": "text", "text": "hello"}]
+    resp = await client.post(
+        "/v1/chat/completions",
+        headers=auth_headers,
+        json={"model": "fake-model", "messages": [{"role": "user", "content": parts}]},
+    )
+    assert resp.status_code == 200
+    assert "hello" in resp.json()["choices"][0]["message"]["content"]

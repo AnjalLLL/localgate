@@ -1,7 +1,7 @@
-"""``/v1/conversations`` — read back stored chat history.
+"""``/v1/conversations`` — read back stored chat history, or delete it.
 
 Every route here is scoped to the calling API key. A session belongs to the key
-that created it, and a key may only read its own — see :func:`get_conversation`
+that created it, and a key may only reach its own — see :func:`get_conversation`
 for how that is enforced without leaking which sessions exist.
 """
 
@@ -27,11 +27,14 @@ class SessionNotFound(LocalgateError):
 @router.get("/v1/conversations")
 async def list_conversations(
     limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     api_key: APIKey = Depends(require_api_key),
     session: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     """The calling key's sessions, most recently active first."""
-    return await ConversationRepository(session).list_sessions(api_key.id, limit=limit)
+    return await ConversationRepository(session).list_sessions(
+        api_key.id, limit=limit, offset=offset
+    )
 
 
 @router.get("/v1/conversations/{session_id}")
@@ -66,3 +69,19 @@ async def get_conversation(
         "summary": summary.content if summary else None,
         "memory_chunks": chunk_count,
     }
+
+
+@router.delete("/v1/conversations/{session_id}")
+async def delete_conversation(
+    session_id: str,
+    api_key: APIKey = Depends(require_api_key),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Forget one session: its messages, summaries and memory chunks.
+
+    Usage records stay, because the key's quota is counted from them. Another key's
+    session is a 404 here for the same reason as in :func:`get_conversation`.
+    """
+    if not await ConversationRepository(session).delete(session_id, api_key.id):
+        raise SessionNotFound(f"No conversation {session_id!r} for this API key.")
+    return {"session_id": session_id, "deleted": True}

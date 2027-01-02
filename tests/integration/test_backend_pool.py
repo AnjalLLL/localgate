@@ -76,6 +76,45 @@ async def test_an_unreachable_backend_fails_over_to_the_next(client, auth_header
     assert laptop.backend.calls[-1]["model"] == "qwen2.5-coder:7b"
 
 
+async def test_embeddings_failover_preserves_dimensions_and_usage(
+    client, auth_headers, admin_headers, api_key, app
+):
+    big, laptop = _member(app, "big-gpu"), _member(app, "laptop")
+    held = await laptop.scheduler.acquire("someone")
+    calls = []
+
+    async def down(texts, model):
+        calls.append(("big-gpu", texts, model))
+        raise httpx.ConnectError("connection refused")
+
+    async def embed(texts, model, dimensions=None):
+        calls.append(("laptop", texts, model, dimensions))
+        return [[1.0, 2.0] for _ in texts]
+
+    big.backend.embed_many = down
+    laptop.backend.accepts_dimensions = True
+    laptop.backend.embed_many = embed
+    try:
+        response = await client.post(
+            "/v1/embeddings",
+            headers=auth_headers,
+            json={"model": "qwen2.5-coder:7b", "input": ["one", "two"], "dimensions": 2},
+        )
+    finally:
+        held.release()
+
+    assert response.status_code == 200, response.text
+    assert [item["embedding"] for item in response.json()["data"]] == [[1.0, 2.0]] * 2
+    assert calls == [
+        ("big-gpu", ["one", "two"], "qwen2.5-coder:7b"),
+        ("laptop", ["one", "two"], "qwen2.5-coder:7b", 2),
+    ]
+    assert big.scheduler.active == laptop.scheduler.active == 0
+    usage = (await client.get(f"/admin/usage/{api_key[0]}", headers=admin_headers)).json()
+    assert usage["request_count"] == 1
+    assert usage["prompt_tokens"] > 0
+
+
 async def test_a_stream_fails_over_before_its_first_token(client, auth_headers, app):
     big, laptop = _member(app, "big-gpu"), _member(app, "laptop")
     held = await laptop.scheduler.acquire("someone")

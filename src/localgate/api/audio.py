@@ -3,8 +3,9 @@
 * ``POST /v1/audio/speech`` — text → WAV with Piper. Body: ``{"input": "...",
   "voice": "en_US-lessac-medium"}`` (``model``/``response_format`` accepted for SDK
   compatibility; the output is always WAV).
-* ``POST /v1/audio/transcriptions`` — audio → ``{"text": ...}`` with faster-whisper.
-  Accepts the OpenAI SDK's multipart upload (``file`` field) or a raw audio body.
+* ``POST /v1/audio/transcriptions`` — audio → JSON ``{"text": ...}`` (or plain text
+  with ``response_format=text``) with faster-whisper. Accepts the OpenAI SDK's
+  multipart upload (``file`` field) or a raw audio body.
 * ``GET /v1/audio/voices`` — what is installed and available.
 
 Everything runs on this machine; audio is never stored. Both need the
@@ -17,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from localgate.api.deps import enforce_rate_limit
@@ -106,9 +108,9 @@ async def speech(
 async def transcriptions(
     request: Request,
     _key: APIKey = Depends(enforce_rate_limit),
-) -> dict:
-    engine = _stt(request)
+) -> Response:
     language: str | None = None
+    form: Any = None
     content_type = request.headers.get("content-type", "")
     if content_type.startswith("multipart/form-data"):
         try:
@@ -117,6 +119,16 @@ async def transcriptions(
             raise VoiceNotAvailable(
                 f"Multipart uploads need python-multipart. {INSTALL_HINT}"
             ) from exc
+        format_value = form.get("response_format")
+        response_format = format_value if isinstance(format_value, str) and format_value else None
+    else:
+        response_format = request.query_params.get("response_format") or None
+    if response_format not in (None, "json", "text"):
+        raise InvalidRequestError(
+            "Only response_format 'json' and 'text' are supported.", code="unsupported_format"
+        )
+    engine = _stt(request)
+    if form is not None:
         upload: Any = form.get("file")
         if upload is None or isinstance(upload, str):
             raise InvalidRequestError("Send the audio as the 'file' field.", code="missing_file")
@@ -136,7 +148,11 @@ async def transcriptions(
         raise VoiceNotAvailable(str(exc), code="voice_not_installed") from exc
     except ValueError as exc:
         raise InvalidRequestError(str(exc), code="invalid_audio") from exc
-    return {"text": result.text, "language": result.language, "duration": round(result.duration, 2)}
+    if response_format == "text":
+        return PlainTextResponse(result.text)
+    return JSONResponse(
+        {"text": result.text, "language": result.language, "duration": round(result.duration, 2)}
+    )
 
 
 @router.get("/v1/audio/voices")

@@ -118,6 +118,10 @@ across releases than its OpenAI shim.
 `embed_many` takes a list of texts. By default it calls `embed` for each one, so a backend
 only has to implement `embed`; the built-in ones send up to 32 texts per request.
 
+A backend that can return shorter vectors sets `accepts_dimensions = True` and takes a
+`dimensions` argument in `embed_many`. Others are never passed one. The route compares the size
+of the vectors with the size the client asked for, so a backend doesn't have to.
+
 ### Plugin system
 
 Backends are discovered through the `localgate.backends` entry-point group. A third-party
@@ -153,15 +157,14 @@ Schema is versioned with Alembic and there is no `create_all` path — see
 
 ## What is deliberately single-process
 
-Two things live in process memory and do **not** coordinate across workers:
+Two things live in process memory and do **not** coordinate across workers by default:
 
 - **Rate limits.** N workers means the effective limit is N × what you configured.
 - **The prompt cache.** N workers means N independent caches — correct, just less effective.
 
 Both are the honest tradeoff for a tool whose primary deployment is one process on one
-machine. Both are behind interfaces (`allow(key_id, limit) -> bool`, `get`/`set`) that a
-Redis implementation would satisfy without touching anything above them. See
-[Deployment](deployment.md).
+machine. `LOCALGATE_REDIS_URL` puts Redis versions behind the same interfaces (`check`,
+`get`/`set`), which all workers share. See [Deployment](deployment.md).
 
 ## Testing
 

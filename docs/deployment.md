@@ -43,7 +43,7 @@ docker run -p 8000:8000 --env-file .env ghcr.io/anjallll/localgate:latest
 localgate serve --workers 4
 ```
 
-Two things live in process memory and do **not** coordinate across workers:
+Two things live in process memory and do **not** coordinate across workers by default:
 
 - **Rate limits.** Each worker keeps its own counters, so a key limited to 60/min can
   actually make 60 × N requests per minute across N workers.
@@ -55,9 +55,8 @@ single process on a single machine. **If precise per-key limits matter to you, r
 worker** (a gateway is I/O-bound on the inference backend anyway, so this costs less than
 you'd think), or put the limiting in front of localgate at your reverse proxy.
 
-Both sit behind small interfaces — `allow(key_id, limit) -> bool` and the cache's
-`get`/`set` — that a Redis-backed implementation would satisfy without touching any code
-above them. That is the shape of the fix if you need it.
+Or set `LOCALGATE_REDIS_URL`, which moves both into Redis, where all workers share them. See
+[Configuration](configuration.md#prompt-cache) for what the cache stores there.
 
 ## Reverse proxy
 
@@ -137,15 +136,52 @@ Upgrading from localgate 0.1–0.2 is handled automatically — see
 |---|---|
 | `localgate_requests_total{method,path,status}` | Traffic and error rate |
 | `localgate_request_duration_seconds{method,path}` | Latency distribution |
+| `localgate_time_to_first_token_seconds{model}` | Wait for the first streamed text, including queue time. Excludes cache hits. |
 | `localgate_tokens_total{model,direction}` | Token spend per model |
 | `localgate_backend_errors_total{backend}` | Backend health, as your users experience it |
 | `localgate_rate_limited_total` | Keys hitting their ceiling |
 | `localgate_cache_events_total{outcome}` | Cache hit rate |
 | `localgate_backend_up` | 1/0 from the last health check |
+| `localgate_inference_active{backend}` | Requests running on a slot right now |
+| `localgate_inference_queued{backend}` | Requests waiting for a free slot |
+| `localgate_queue_rejected_total{backend,reason}` | 503s because the queue was full or the wait timed out |
+
+A rising `localgate_inference_queued` while `localgate_inference_active` sits at its ceiling
+means the gateway is saturated: requests will time out with 503 rather than get faster.
+`LOCALGATE_MAX_CONCURRENT_REQUESTS` (default 2) sets the slots per backend; match it to the
+backend's own parallelism. `LOCALGATE_MAX_QUEUE` (100) caps the waiters and
+`LOCALGATE_QUEUE_TIMEOUT` (60 s) bounds how long one may wait.
 
 Alerts worth having: `localgate_backend_up == 0`, a rising
 `rate(localgate_backend_errors_total[5m])`, and p99 of `request_duration_seconds` against
 whatever your users will tolerate.
+
+### Grafana dashboard
+
+1. Configure Prometheus to scrape `/metrics` and check that the target is up. For
+   example, when Prometheus and localgate run on the same host outside Docker:
+
+   ```yaml
+   scrape_configs:
+     - job_name: localgate
+       scrape_interval: 5s
+       static_configs:
+         - targets: ["127.0.0.1:8000"]
+   ```
+
+   In Docker, use an address reachable from the Prometheus container, such as
+   the localgate service name on a shared network. The scraper must be on a
+   trusted network (`LOCALGATE_ADMIN_ALLOWED_NETWORKS`). Keep `/metrics` private.
+2. Add Prometheus as a Grafana data source. Match its scrape interval to the
+   Prometheus job so Grafana can calculate `$__rate_interval`.
+3. Under **Dashboards → New → Import dashboard**, upload
+   [grafana-dashboard.json](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json). Select your
+   Prometheus data source in the dashboard's **Data source** dropdown.
+
+Request panels exclude `/metrics`. **Backend health** reflects the last
+`GET /health` check for each instance and starts at 0 until checked. The
+**Backend** filter applies only to metrics with a `backend` label. Percentages
+are unavailable when there are no requests or cache lookups in the rate window.
 
 ## Logging
 

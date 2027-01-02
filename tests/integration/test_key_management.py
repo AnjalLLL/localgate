@@ -58,6 +58,60 @@ async def test_rate_limit_can_be_updated_without_reissuing_the_key(client, admin
     assert 1 <= int(limited.headers["retry-after"]) <= 60
 
 
+async def test_key_can_be_renamed_and_audited(client, admin_headers, api_key):
+    key_id, raw_key = api_key
+    renamed = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"name": "renamed-key"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "renamed-key"
+
+    fetched = (await client.get(f"/admin/keys/{key_id}", headers=admin_headers)).json()
+    assert fetched["name"] == "renamed-key"
+
+    # Renaming records the change in the audit log and keeps the same raw key working.
+    entries = (await client.get("/admin/audit", headers=admin_headers)).json()
+    updated = [e for e in entries if e["action"] == "key.updated" and e["target"] == key_id]
+    assert updated and updated[0]["details"]["name"] == "renamed-key"
+    assert updated[0]["details"]["changes"] == {"name": "renamed-key"}
+
+    chat = await client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        json={"model": "fake-model", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert chat.status_code == 200
+
+
+async def test_key_rename_rejects_null_empty_and_overlong_names(client, admin_headers, api_key):
+    key_id, _ = api_key
+    null_resp = await client.patch(
+        f"/admin/keys/{key_id}", headers=admin_headers, json={"name": None}
+    )
+    assert null_resp.status_code == 400
+    assert null_resp.json()["error"]["code"] == "invalid_name"
+
+    for bad_name in ("", "   ", "x" * 101):
+        resp = await client.patch(
+            f"/admin/keys/{key_id}", headers=admin_headers, json={"name": bad_name}
+        )
+        assert resp.status_code == 422
+
+    fetched = (await client.get(f"/admin/keys/{key_id}", headers=admin_headers)).json()
+    assert fetched["name"] == "test-key"
+
+
+async def test_key_create_rejects_name_of_only_spaces_and_keeps_inner_spaces(client, admin_headers):
+    bad = await client.post("/admin/keys", headers=admin_headers, json={"name": "   "})
+    assert bad.status_code == 422
+    assert bad.json()["error"]["message"] == "name: name must contain more than spaces"
+    assert bad.json()["error"]["code"] == "validation_failed"
+
+    good = await client.post("/admin/keys", headers=admin_headers, json={"name": "my app"})
+    assert good.status_code == 201
+    assert good.json()["name"] == "my app"
+
+
 async def test_revoked_key_cannot_authenticate(client, admin_headers, api_key):
     key_id, raw_key = api_key
     assert (await client.delete(f"/admin/keys/{key_id}", headers=admin_headers)).status_code == 200
@@ -85,10 +139,19 @@ async def test_revoking_a_key_keeps_its_usage_history(client, admin_headers, api
     assert usage["request_count"] == 1
 
 
-async def test_unknown_key_id_is_a_clean_404_style_error(client, admin_headers):
-    resp = await client.delete("/admin/keys/does-not-exist", headers=admin_headers)
-    assert resp.status_code == 400
-    assert resp.json()["error"]["code"] == "key_not_found"
+async def test_unknown_key_id_returns_404(client, admin_headers):
+    for method, path, kwargs in (
+        ("get", "/admin/keys/does-not-exist", {}),
+        ("get", "/admin/usage/does-not-exist", {}),
+        ("patch", "/admin/keys/does-not-exist", {"json": {"name": "renamed"}}),
+        ("delete", "/admin/keys/does-not-exist", {}),
+        ("post", "/admin/keys/does-not-exist/reveal", {}),
+    ):
+        resp = await getattr(client, method)(path, headers=admin_headers, **kwargs)
+        assert resp.status_code == 404, f"{method.upper()} {path} returned {resp.status_code}"
+        error = resp.json()["error"]
+        assert error["type"] == "not_found_error"
+        assert error["code"] == "key_not_found"
 
 
 async def test_invalid_key_is_rejected(client):

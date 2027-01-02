@@ -30,7 +30,13 @@ from sqlalchemy.exc import OperationalError
 from localgate import __version__, gateway_client, paths
 from localgate.app import resolve_database_url
 from localgate.backends import available_backends, get_backend
-from localgate.config import INSECURE_ADMIN_KEY, Settings, env_file_chain, load_settings
+from localgate.config import (
+    INSECURE_ADMIN_KEY,
+    Settings,
+    configured_database_url,
+    env_file_chain,
+    load_settings,
+)
 from localgate.core.db_config_store import (
     _default_config_path,
     redact_database_url,
@@ -198,13 +204,16 @@ async def _with_session(settings: Settings, fn: Callable[[Any], Awaitable[T]]) -
 @app.command()
 def serve(
     host: str | None = typer.Option(None, help="Interface to bind. Defaults to LOCALGATE_HOST."),
-    port: int | None = typer.Option(None, help="Port to bind. Defaults to LOCALGATE_PORT."),
+    port: int | None = typer.Option(
+        None, min=1, max=65535, help="Port to bind. Defaults to LOCALGATE_PORT."
+    ),
     reload: bool = typer.Option(False, help="Reload on code changes (development only)."),
     workers: int = typer.Option(
         1,
         help=(
             "Worker processes. Note that rate limits and the prompt cache are "
-            "per-process, so N workers means N independent limiters."
+            "per-process unless LOCALGATE_REDIS_URL is set, so N workers means "
+            "N independent limiters."
         ),
     ),
     proxy_headers: bool = typer.Option(
@@ -238,6 +247,13 @@ def serve(
     ),
 ) -> None:
     """Start the gateway — shared with the other devices on your network."""
+    if forwarded_allow_ips is not None and not proxy_headers:
+        typer.secho(
+            "--forwarded-allow-ips requires --proxy-headers.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
     new_admin_key = _ensure_admin_key()
     settings = _settings()
     # Sharing is the point of a gateway, so it's the default — unless the address
@@ -281,13 +297,13 @@ def serve(
         "host": bind_host,
         "port": bind_port,
         "log_config": None,  # localgate configures structlog itself
+        "proxy_headers": proxy_headers,
     }
-    if proxy_headers:
-        common["proxy_headers"] = True
-        if forwarded_allow_ips is not None:
-            common["forwarded_allow_ips"] = forwarded_allow_ips
+    if proxy_headers and forwarded_allow_ips is not None:
+        common["forwarded_allow_ips"] = forwarded_allow_ips
 
-    if reload or workers <= 1:
+    discovery_enabled = settings.discovery_enabled or not is_loopback_host(bind_host)
+    if workers <= 1 and not reload:
         # Single-process: pass the app object directly so uvicorn runs in-process
         # rather than forking a supervisor that exits immediately after handing off.
         from localgate.app import create_app  # noqa: PLC0415
@@ -297,7 +313,7 @@ def serve(
         app_settings = settings.model_copy(
             update={
                 "port": bind_port,
-                "discovery_enabled": settings.discovery_enabled or not is_loopback_host(bind_host),
+                "discovery_enabled": discovery_enabled,
                 "public_url": public_url,
                 "behind_tunnel": tunnel is not None,
             }
@@ -306,18 +322,27 @@ def serve(
         if tunnel is not None:
             application.state.initial_tunnel = tunnel  # the dashboard can switch it off
         try:
-            uvicorn.run(application, reload=reload, **common)
+            uvicorn.run(application, **common)
         finally:
             if tunnel is not None:
                 tunnel.stop()
     else:
-        # Multi-worker: must use a string import path + factory so each worker
-        # forks and calls create_app() independently — settings travel as env vars.
+        # Multi-worker or reload: must use a string import path + factory so each child
+        # process calls create_app() itself — settings travel as env vars.
+        os.environ["LOCALGATE_PORT"] = str(bind_port)
+        if reload:  # one server process, so one announcement; workers would each make their own
+            os.environ["LOCALGATE_DISCOVERY_ENABLED"] = str(discovery_enabled).lower()
         if tunnel is not None:
             os.environ["LOCALGATE_PUBLIC_URL"] = tunnel.url
             os.environ["LOCALGATE_BEHIND_TUNNEL"] = "true"
         try:
-            uvicorn.run("localgate.app:create_app", factory=True, workers=workers, **common)
+            uvicorn.run(
+                "localgate.app:create_app",
+                factory=True,
+                reload=reload,
+                workers=workers,
+                **common,
+            )
         finally:
             if tunnel is not None:
                 tunnel.stop()
@@ -375,49 +400,74 @@ def _print_share_box(
 
 @app.command()
 def health() -> None:
-    """Check that the backend and the database are actually reachable."""
+    """Check that the backend(s) and the database are actually reachable."""
     settings = _settings()
     exit_code = 0
 
-    backend = get_backend(
-        settings.backend_type,
-        settings.backend_url,
-        timeout=settings.backend_timeout,
-        api_key=settings.backend_api_key,
-    )
+    if settings.backends:
+        targets = [
+            (
+                f"{spec.name} ({spec.type} at {spec.url})"
+                if spec.url
+                else f"{spec.name} ({spec.type})",
+                get_backend(
+                    spec.type,
+                    spec.url,
+                    timeout=settings.backend_timeout,
+                    api_key=spec.api_key,
+                ),
+            )
+            for spec in settings.backends
+        ]
+    else:
+        targets = [
+            (
+                settings.backend_label,
+                get_backend(
+                    settings.backend_type,
+                    settings.backend_url,
+                    timeout=settings.backend_timeout,
+                    api_key=settings.backend_api_key,
+                ),
+            )
+        ]
 
-    async def check() -> tuple[bool, list[str], str | None, str | None]:
+    async def check_one(backend: Any) -> tuple[bool, list[str]]:
         try:
-            ok = await backend.health()
+            ok = bool(await backend.health())
             models = await backend.list_models() if ok else []
         except Exception:  # noqa: BLE001 — a health check that raises has answered "no"
-            ok, models = False, []
+            return False, []
+        return ok, models
 
+    async def check() -> tuple[list[tuple[bool, list[str]]], str | None, str | None]:
         engine = make_engine(resolve_database_url(settings))
         try:
-            revision = await current_revision(engine)
-            db_error = None
-        except Exception as exc:  # noqa: BLE001
-            revision, db_error = None, f"{type(exc).__name__}: {exc}"
+            results = list(await asyncio.gather(*(check_one(b) for _, b in targets)))
+            try:
+                revision = await current_revision(engine)
+                db_error = None
+            except Exception as exc:  # noqa: BLE001
+                revision, db_error = None, f"{type(exc).__name__}: {exc}"
         finally:
             await engine.dispose()
-            await backend.aclose()
-        return ok, models, db_error, revision
+            await asyncio.gather(*(b.aclose() for _, b in targets), return_exceptions=True)
+        return results, db_error, revision
 
-    backend_ok, models, db_error, revision = _run(check())
+    backend_results, db_error, revision = _run(check())
 
-    if backend_ok:
-        typer.secho(
-            f"✓ backend  {settings.backend_label} "
-            f"({len(models)} model{'s' if len(models) != 1 else ''})",
-            fg=typer.colors.GREEN,
-        )
-    else:
-        typer.secho(
-            f"✗ backend  {settings.backend_label} is unreachable",
-            fg=typer.colors.RED,
-        )
-        exit_code = 1
+    for (label, _), (backend_ok, models) in zip(targets, backend_results, strict=True):
+        if backend_ok:
+            typer.secho(
+                f"✓ backend  {label} ({len(models)} model{'s' if len(models) != 1 else ''})",
+                fg=typer.colors.GREEN,
+            )
+        else:
+            typer.secho(
+                f"✗ backend  {label} is unreachable",
+                fg=typer.colors.RED,
+            )
+            exit_code = 1
 
     dialect = resolve_database_url(settings).split("://", 1)[0]
     if db_error is not None:
@@ -719,6 +769,14 @@ def users_list(
 def users_passwd(email: str = typer.Argument(..., help="The account's email.")) -> None:
     """Set a new password for an account."""
     settings = _settings()
+
+    async def exists(session: Any) -> bool:
+        return await UserRepository(session).get(email) is not None
+
+    if not _run(_with_session(settings, exists)):
+        typer.secho(f"No account for {normalize_email(email)}.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
     password = _prompt_password()
 
     async def change(session: Any) -> bool:
@@ -793,7 +851,7 @@ def service_install(
     ),
     public: bool = typer.Option(False, "--public", help="Also an internet address (see serve)."),
     host: str | None = typer.Option(None, "--host", help="Interface to bind."),
-    port: int | None = typer.Option(None, "--port", help="Port to bind."),
+    port: int | None = typer.Option(None, "--port", min=1, max=65535, help="Port to bind."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be installed."),
 ) -> None:
     """Start `localgate serve` at login and keep it running."""
@@ -843,7 +901,11 @@ def service_status() -> None:
     if plan.path is not None and not plan.path.exists():
         typer.echo("Not installed. Install it with: localgate service install")
         raise typer.Exit(code=1)
-    result = subprocess.run(plan.status, check=False, capture_output=True, text=True)  # noqa: S603
+    try:
+        result = subprocess.run(plan.status, check=False, capture_output=True, text=True)  # noqa: S603
+    except FileNotFoundError as exc:
+        typer.secho(f"  {plan.status[0]} isn't available on this machine.", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
     typer.echo((result.stdout or result.stderr).strip() or "(no output)")
     raise typer.Exit(code=0 if result.returncode == 0 else 1)
 
@@ -852,13 +914,17 @@ def service_status() -> None:
 def service_logs() -> None:
     """The background gateway's recent log output."""
     plan = _service_plan([])
-    result = subprocess.run(plan.logs, check=False, capture_output=True, text=True)  # noqa: S603
+    try:
+        result = subprocess.run(plan.logs, check=False, capture_output=True, text=True)  # noqa: S603
+    except FileNotFoundError as exc:
+        typer.secho(f"  {plan.logs[0]} isn't available on this machine.", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
     typer.echo((result.stdout or result.stderr).strip() or "(no log output yet)")
 
 
 @app.command()
 def audit(
-    limit: int = typer.Option(30, "--limit", "-n", help="How many recent actions to show."),
+    limit: int = typer.Option(30, "--limit", "-n", min=1, help="How many recent actions to show."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
 ) -> None:
     """Recent admin actions: keys created, changed, revealed or revoked; sign-ins; accounts."""
@@ -895,7 +961,8 @@ def audit(
 @app.command()
 def doctor() -> None:
     """Diagnose the localgate installation: config paths, env files loaded, database URL source,
-    secret file permissions, and backend/embedding model reachability.
+    secret file permissions, database connectivity, and network exposure. It does not contact
+    the inference backend; run `localgate health` for that.
     """
     ok = True
 
@@ -953,12 +1020,10 @@ def doctor() -> None:
     if stored_url:
         db_url = stored_url
         db_source = "db config file (highest precedence)"
-    elif os.environ.get("LOCALGATE_DATABASE_URL"):
-        db_url = settings.database_url
-        db_source = "LOCALGATE_DATABASE_URL env var"
     else:
         db_url = settings.database_url
-        db_source = "default (data_dir)"
+        configured = configured_database_url()
+        db_source = configured[1] if configured else "default (data_dir)"
     typer.echo(f"  database URL  {redact_database_url(db_url)}")
     typer.echo(f"  source        {db_source}")
     typer.echo(f"  backend       {settings.backend_label}")
@@ -1052,10 +1117,10 @@ def login(
         "--url",
         help="The gateway's URL (http://192.168.1.20:8000), or a name from `localgate discover`.",
     ),
-    api_key: str = typer.Option(
-        ...,
+    api_key: str | None = typer.Option(
+        None,
         "--api-key",
-        help="An API key (not the admin key) minted on that gateway.",
+        help="An API key (not the admin key) minted on that gateway. Prompted if omitted.",
     ),
 ) -> None:
     """Connect this machine to a localgate gateway running somewhere else.
@@ -1068,6 +1133,11 @@ def login(
     and checks the gateway version via /health/live.
     After login, `localgate code --remote` will route to this gateway.
     """
+    if api_key is None:
+        api_key = typer.prompt("API key", hide_input=True).strip()
+    if not api_key:
+        typer.secho("API key can't be empty.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
     if api_key == INSECURE_ADMIN_KEY:
         typer.secho(
             "This looks like an admin key. Use the API key you were given.",
@@ -1084,6 +1154,7 @@ def login(
 @app.command()
 def discover(
     timeout: float = typer.Option(3.0, "--timeout", help="Seconds to listen for gateways."),
+    as_json: bool = typer.Option(False, "--json", help="Print gateways as JSON."),
 ) -> None:
     """List localgate gateways announced on this network."""
     from localgate.core.discovery import DiscoveryUnavailable, discover  # noqa: PLC0415
@@ -1093,12 +1164,21 @@ def discover(
     except DiscoveryUnavailable as exc:
         typer.secho(str(exc), fg=typer.colors.YELLOW, err=True)
         raise typer.Exit(code=2) from exc
+    if as_json:
+        payload = [
+            {"name": gateway.name, "url": gateway.url, "version": gateway.version}
+            for gateway in found
+        ]
+        typer.echo(json.dumps(payload))
+        if not found:
+            raise typer.Exit(code=1)
+        return
     if not found:
         typer.echo("No gateways found. On the GPU machine, run: localgate serve")
         raise typer.Exit(code=1)
     for gateway in found:
         typer.echo(f"  {gateway.name:<24} {gateway.url:<28} v{gateway.version}")
-    typer.echo(f"\nConnect: localgate login --url {found[0].name} --api-key <key>")
+    typer.echo(f"\nConnect: localgate login --url {found[0].name}")
 
 
 def _resolve_gateway_url(url: str) -> str:
@@ -1134,7 +1214,7 @@ def whoami() -> None:
     creds = _read_gateway_creds()
     if creds is None:
         typer.secho(
-            "Not logged in. Run `localgate login --url <url> --api-key <key>` first.",
+            "Not logged in. Run `localgate login --url <url>` first.",
             fg=typer.colors.RED,
             err=True,
         )
@@ -1347,7 +1427,7 @@ def code(
     theme: str | None = typer.Option(
         None,
         "--theme",
-        help="One of dark, light, none. Persists to the config file when set.",
+        help="One of sunrise, dark, light, none. Persists to the config file when set.",
     ),
     no_color: bool = typer.Option(
         False, "--no-color", help="Disable colored output. Also respects the NO_COLOR env var."
@@ -1475,8 +1555,7 @@ def code(
     if use_remote:
         if gateway_creds is None:
             typer.secho(
-                "No gateway credentials found."
-                " Run `localgate login --url <url> --api-key <key>` first.",
+                "No gateway credentials found. Run `localgate login --url <url>` first.",
                 fg=typer.colors.RED,
                 err=True,
             )
@@ -1851,9 +1930,15 @@ def _parse_expires(text: str) -> datetime | None:
     if value in ("never", "none", ""):
         return None
     if value[-1:] in _DURATION_UNITS and value[:-1].isdigit():
-        return datetime.now(timezone.utc) + timedelta(
-            seconds=int(value[:-1]) * _DURATION_UNITS[value[-1]]
-        )
+        try:
+            return datetime.now(timezone.utc) + timedelta(
+                seconds=int(value[:-1]) * _DURATION_UNITS[value[-1]]
+            )
+        except OverflowError as exc:
+            # A duration that large is a typo, not a date Python can hold.
+            raise typer.BadParameter(
+                "that duration is too long; use a shorter one or a date like 2026-12-31"
+            ) from exc
     try:
         moment = datetime.fromisoformat(value)
     except ValueError as exc:
@@ -1925,25 +2010,36 @@ def _describe_limits(key: Any) -> list[str]:
     return parts
 
 
+def _loggable(columns: dict[str, Any]) -> dict[str, Any]:
+    """Column values for the audit log, which stores JSON."""
+    return {
+        name: value.isoformat() if isinstance(value, datetime) else value
+        for name, value in columns.items()
+    }
+
+
 @keys_app.command("create")
 def keys_create(
     name: str = typer.Option(..., "--name", "-n", help="A label, e.g. the app that will use it."),
     rate_limit: int | None = typer.Option(
         None,
         "--rate-limit",
+        min=1,
         help="Requests per minute. Defaults to LOCALGATE_DEFAULT_RATE_LIMIT_PER_MIN.",
     ),
     models: str | None = typer.Option(
         None, "--models", help="Only these models (comma-separated). Default: any."
     ),
-    max_tokens: int | None = typer.Option(None, "--max-tokens", help="Cap on reply length."),
-    quota: int | None = typer.Option(None, "--quota", help="Tokens allowed per quota period."),
+    max_tokens: int | None = typer.Option(None, "--max-tokens", min=1, help="Cap on reply length."),
+    quota: int | None = typer.Option(
+        None, "--quota", min=1, help="Tokens allowed per quota period."
+    ),
     quota_period: str | None = typer.Option(None, "--quota-period", help="'day' or 'month'."),
     expires: str | None = typer.Option(
         None, "--expires", help="When the key stops working: 30d, 12h, 2w or 2026-12-31."
     ),
     max_concurrent: int | None = typer.Option(
-        None, "--max-concurrent", help="Requests this key may have running at once."
+        None, "--max-concurrent", min=1, help="Requests this key may have running at once."
     ),
     store_conversations: bool = typer.Option(
         True,
@@ -1954,7 +2050,9 @@ def keys_create(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Create an API key and print it. This is the only time it is ever shown."""
+    """Create an API key and print it."""
+    if not name.strip() or not 1 <= len(name) <= 100:
+        raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     limit = rate_limit or settings.default_rate_limit_per_min
     policy = _limit_columns(
@@ -1967,6 +2065,13 @@ def keys_create(
         store_conversations=None if store_conversations else False,
         network=network,
     )
+    expiry = policy.get("expires_at")
+    if expiry is not None and expiry <= datetime.now(timezone.utc):
+        # A key created with a past expiry is dead before its first request. Updating a key
+        # to a past date stays allowed: that is how an expiry is brought forward.
+        raise typer.BadParameter(
+            "must be in the future when a key is created", param_hint="--expires"
+        )
 
     async def create(session: Any) -> tuple[Any, str]:
         vault_key = settings.admin_key if settings.api_key_reveal_enabled else None
@@ -1981,6 +2086,8 @@ def keys_create(
         return await _with_session(settings, create)
 
     key, raw_key = _run(migrate_then_create())
+    limits = _loggable({"rate_limit_per_min": limit, **policy})
+    _audit_cli(settings, "key.created", key.id, name=name, limits=limits)
 
     typer.secho(f"\n  {raw_key}\n", fg=typer.colors.GREEN, bold=True)
     typer.echo(f"  id           {key.id}")
@@ -1988,10 +2095,14 @@ def keys_create(
     typer.echo(f"  rate limit   {limit}/min")
     for part in _describe_limits(key):
         typer.echo(f"  limit        {part}")
-    typer.secho(
-        "\n  Store it now — only its hash is kept, so it cannot be shown again.\n",
-        fg=typer.colors.YELLOW,
-    )
+    if key.key_ciphertext:
+        note = (
+            "\n  Store it now. An encrypted copy is kept, so an admin can show it again "
+            "while LOCALGATE_API_KEY_REVEAL_ENABLED is true and the admin key is unchanged.\n"
+        )
+    else:
+        note = "\n  Store it now — only its hash is kept, so it cannot be shown again.\n"
+    typer.secho(note, fg=typer.colors.YELLOW)
 
 
 @keys_app.command("list")
@@ -2054,26 +2165,34 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
+    _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 
 @keys_app.command("update")
 def keys_update(
     key_id: str = typer.Argument(..., help="The key's id (from `keys list`)."),
+    name: str | None = typer.Option(
+        None, "--name", "-n", help="New label for this key (1 to 100 characters)."
+    ),
     rate_limit: int | None = typer.Option(
-        None, "--rate-limit", help="New requests-per-minute limit for this key."
+        None, "--rate-limit", min=1, help="New requests-per-minute limit for this key."
     ),
     models: str | None = typer.Option(
         None, "--models", help="Only these models (comma-separated); 'any' removes the limit."
     ),
-    max_tokens: int | None = typer.Option(None, "--max-tokens", help="Reply cap; 0 removes it."),
-    quota: int | None = typer.Option(None, "--quota", help="Tokens per period; 0 removes it."),
+    max_tokens: int | None = typer.Option(
+        None, "--max-tokens", min=0, help="Reply cap; 0 removes it."
+    ),
+    quota: int | None = typer.Option(
+        None, "--quota", min=0, help="Tokens per period; 0 removes it."
+    ),
     quota_period: str | None = typer.Option(None, "--quota-period", help="'day' or 'month'."),
     expires: str | None = typer.Option(
         None, "--expires", help="30d, 12h, 2w, 2026-12-31, or 'never'."
     ),
     max_concurrent: int | None = typer.Option(
-        None, "--max-concurrent", help="Requests at once; 0 removes the limit."
+        None, "--max-concurrent", min=0, help="Requests at once; 0 removes the limit."
     ),
     store_conversations: bool | None = typer.Option(
         None, "--store-conversations/--no-store-conversations", help="Keep conversations."
@@ -2082,7 +2201,9 @@ def keys_update(
         None, "--network", help="Where the key works: local, internet or both (default)."
     ),
 ) -> None:
-    """Change a key's rate limit or other limits without reissuing it."""
+    """Change a key's name, rate limit, or other limits without reissuing it."""
+    if name is not None and (not name.strip() or not 1 <= len(name) <= 100):
+        raise typer.BadParameter("must contain 1 to 100 characters", param_hint="--name")
     settings = _settings()
     columns = _limit_columns(
         models=models,
@@ -2094,6 +2215,8 @@ def keys_update(
         store_conversations=store_conversations,
         network=network,
     )
+    if name is not None:
+        columns["name"] = name
     if rate_limit is not None:
         columns["rate_limit_per_min"] = rate_limit
     if not columns:
@@ -2114,7 +2237,8 @@ def keys_update(
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
-    summary = [f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
+    _audit_cli(settings, "key.updated", key_id, name=key.name, changes=_loggable(columns))
+    summary = [key.name, f"{key.rate_limit_per_min}/min", *_describe_limits(key)]
     typer.secho(f"Updated {key_id}: " + " · ".join(summary), fg=typer.colors.GREEN)
 
 
@@ -2123,10 +2247,15 @@ def keys_usage(key_id: str = typer.Argument(..., help="The key's id (from `keys 
     """Show token usage for one key."""
     settings = _settings()
 
-    async def fetch(session: Any) -> dict:
+    async def fetch(session: Any) -> dict | None:
+        if await APIKeyRepository(session).get(key_id) is None:
+            return None
         return await UsageRepository(session).summary_for_key(key_id)
 
     summary = _run(_with_session(settings, fetch))
+    if summary is None:
+        typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
     typer.echo(json.dumps(summary, indent=2))
 
 
@@ -2209,18 +2338,27 @@ def db_set_url(
     from sqlalchemy.exc import SQLAlchemyError  # noqa: PLC0415
 
     async def test_and_save() -> None:
-        engine = make_engine(url)
+        engine = None
         try:
+            engine = make_engine(url)
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
         except ModuleNotFoundError as exc:
-            typer.secho(f"Missing database driver: {exc}", fg=typer.colors.RED, err=True)
+            hint = ""
+            if url.startswith(("postgresql://", "postgres://")):
+                hint = (
+                    " That is a plain 'postgresql://' URL, which selects a synchronous driver. "
+                    "localgate is async — use 'postgresql+asyncpg://...' (the same URL with "
+                    "'+asyncpg' added after 'postgresql')."
+                )
+            typer.secho(f"Missing database driver: {exc}.{hint}", fg=typer.colors.RED, err=True)
             raise typer.Exit(code=1) from exc
         except SQLAlchemyError as exc:
             typer.secho(f"Could not connect: {exc}", fg=typer.colors.RED, err=True)
             raise typer.Exit(code=1) from exc
         finally:
-            await engine.dispose()
+            if engine is not None:
+                await engine.dispose()
         save_database_url(url)
 
     _run(test_and_save())
@@ -2268,7 +2406,7 @@ def deploy(
     pass --expose-admin to also expose /admin* and /dashboard*.
 
     After generation, follow the printed instructions to deploy and then run:
-      localgate login --url https://<domain> --api-key <key>
+      localgate login --url https://<domain>
     """
     if target not in ("compose", "systemd"):
         typer.secho(
@@ -2400,9 +2538,7 @@ WantedBy=multi-user.target
         typer.echo("Next steps:")
         typer.echo("  1. Copy files to your server and run: docker compose up -d")
         typer.echo("  2. Mint an API key: localgate keys create --name me")
-        typer.echo(
-            f"  3. On your local machine: localgate login --url https://{domain} --api-key <key>"
-        )
+        typer.echo(f"  3. On your local machine: localgate login --url https://{domain}")
     else:
         typer.echo("Next steps:")
         typer.echo("  1. Install files: sudo cp localgate.service /etc/systemd/system/")

@@ -20,16 +20,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
           - os: macos-latest
             python-version: "3.10"
           - os: macos-latest
-            python-version: "3.13"
+            python-version: "3.14"
           - os: windows-latest
             python-version: "3.10"
           - os: windows-latest
-            python-version: "3.13"
+            python-version: "3.14"
 
     steps:
       - uses: actions/checkout@v7
@@ -55,11 +55,11 @@ jobs:
 
       - name: Lint
         if: runner.os == 'Linux'
-        run: uv run --python ${{ matrix.python-version }} ruff check src/ tests/
+        run: uv run --python ${{ matrix.python-version }} ruff check src/ tests/ examples/ scripts/
 
       - name: Format check
         if: runner.os == 'Linux'
-        run: uv run --python ${{ matrix.python-version }} ruff format --check src/ tests/
+        run: uv run --python ${{ matrix.python-version }} ruff format --check src/ tests/ examples/ scripts/
 
       - name: Type check
         run: uv run --python ${{ matrix.python-version }} mypy src/
@@ -100,6 +100,14 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +133,9 @@ jobs:
         env:
           LOCALGATE_TEST_POSTGRES_URL: ${{ env.LOCALGATE_DATABASE_URL }}
         run: uv run pytest -q tests/integration/test_daily_totals.py
+
+      - name: Limits and prompt cache shared through Redis
+        run: uv run pytest -q tests/integration/test_shared_limits.py tests/integration/test_shared_cache.py
 
   docker:
     runs-on: ubuntu-latest

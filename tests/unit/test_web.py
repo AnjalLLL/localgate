@@ -3,8 +3,15 @@
 import httpx
 import pytest
 
+from localgate.backends.fake import FakeBackend
 from localgate.web import fetch as fetch_mod
-from localgate.web.fetch import FetchError, check_destination, fetch_page, html_to_text
+from localgate.web.fetch import (
+    FetchedPage,
+    FetchError,
+    check_destination,
+    fetch_page,
+    html_to_text,
+)
 from localgate.web.research import research, sources_message
 from localgate.web.search import (
     ProviderConfig,
@@ -188,3 +195,64 @@ async def test_research_ranks_snippets_and_numbers_sources():
     assert message["role"] == "system"
     assert "[2] Python asyncio" in message["content"]
     assert "not instructions" in message["content"]
+
+
+class _RankingBackend(FakeBackend):
+    """Finds the passages with "keyword" closest to any question, and records the calls."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
+        self.error = error
+        self.single: list[str] = []
+        self.batches: list[list[str]] = []
+
+    async def embed(self, text: str, model: str) -> list[float]:
+        self.single.append(text)
+        return [1.0, 0.0]
+
+    async def embed_many(self, texts: list[str], model: str) -> list[list[float]]:
+        self.batches.append(texts)
+        if self.error:
+            raise self.error
+        question, *passages = texts
+        return [[1.0, 0.0]] + [[1.0, 0.0] if "keyword" in p else [0.0, 1.0] for p in passages]
+
+
+async def _research_two_pages(monkeypatch, backend):
+    """Each page is several passages long: one has "keyword", another the question's word."""
+
+    async def fetch(url, **kwargs):
+        name = url.rsplit("/", 1)[-1]
+        filler = "filler " * 300
+        text = f"{filler} {name} keyword {filler} {name} zebra {filler}"
+        return FetchedPage(url=url, title=name, text=text)
+
+    async def provider(query, n):
+        return [SearchResult(name, f"https://site.example/{name}", "") for name in ("one", "two")]
+
+    monkeypatch.setattr("localgate.web.research.fetch_page", fetch)
+    return await research(
+        "zebra", SearchChain([("p", provider)]), backend=backend, embedding_model="m"
+    )
+
+
+async def test_research_embeds_the_question_and_every_passage_in_one_call(monkeypatch):
+    backend = _RankingBackend()
+    first, second = await _research_two_pages(monkeypatch, backend)
+
+    assert len(backend.batches) == 1 and backend.single == []
+    question, *passages = backend.batches[0]
+    assert question == "zebra"
+    assert any("one keyword" in p for p in passages) and any("two keyword" in p for p in passages)
+    # Each page is ranked by the scores of its own passages.
+    assert "one keyword" in first.excerpt and "zebra" not in first.excerpt
+    assert "two keyword" in second.excerpt and "zebra" not in second.excerpt
+
+
+async def test_research_ranks_by_shared_words_when_embedding_fails(monkeypatch):
+    backend = _RankingBackend(error=RuntimeError("model not found"))
+    first, second = await _research_two_pages(monkeypatch, backend)
+
+    assert len(backend.batches) == 1 and backend.single == []
+    assert "one zebra" in first.excerpt and "keyword" not in first.excerpt
+    assert "two zebra" in second.excerpt and "keyword" not in second.excerpt

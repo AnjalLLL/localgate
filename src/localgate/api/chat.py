@@ -54,7 +54,7 @@ from localgate.core.streaming import (
 )
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage
-from localgate.db.models import APIKey
+from localgate.db.models import APIKey, ConversationMessage
 from localgate.db.repositories.conversations import ConversationRepository, SummaryRepository
 from localgate.db.repositories.embeddings import EmbeddingRepository
 from localgate.db.repositories.usage import UsageRepository
@@ -122,14 +122,16 @@ async def chat_completions(
     # Which inference backend(s) serve this model, least busy first. Memory and
     # web search above stay on the primary; only the generation itself is routed.
     targets: list[PooledBackend] = await request.app.state.pool.route(model)
+    # Streaming generators run only after the client has received the HTTP status.
+    targets[0].backend.validate_chat_request(payload)
     await apply_default_num_ctx(
         payload, targets[0].backend, model, settings.default_num_ctx, request.app.state.model_info
     )
 
     # Cache entries are tenant-scoped even when two keys submit identical prompts.
     key = cache_key({"_localgate_api_key_id": api_key.id, **payload})
-    if settings.cache_enabled:
-        hit = cache.get(key)
+    if _uses_cache(settings, store):
+        hit = await cache.get(key)
         if hit is not None:
             metrics.cache_events_total.labels(outcome="hit").inc()
             logger.info("cache_hit", model=model, session_id=session_id)
@@ -158,7 +160,13 @@ async def chat_completions(
                 cached=True,
                 store_conversations=store,
             )
-            return _replay_cached(hit, model) if body.stream else hit
+            # The entry is shared, also with requests that didn't search, so the
+            # sources go into this reply only.
+            if body.stream:
+                return _replay_cached(
+                    hit, model, _web_trailer(web), include_usage=wants_stream_usage(payload)
+                )
+            return hit if web is None else {**hit, "localgate": web}
 
         metrics.cache_events_total.labels(outcome="miss").inc()
 
@@ -205,8 +213,8 @@ async def chat_completions(
     latency_ms = int((time.perf_counter() - started) * 1000)
     assistant_text = _assistant_text(response)
 
-    if settings.cache_enabled:
-        cache.set(key, response)
+    if _uses_cache(settings, store):
+        await cache.set(key, response)
 
     await _record_turn(
         session_factory=session_factory,
@@ -349,8 +357,13 @@ def _stream_and_record(
     include_usage = wants_stream_usage(payload)
 
     async def record(reply: StreamedReply) -> None:
-        if settings.cache_enabled and reply.complete and reply.text and not reply.saw_tool_calls:
-            cache.set(
+        if (
+            _uses_cache(settings, store_conversations)
+            and reply.complete
+            and reply.text
+            and not reply.saw_tool_calls
+        ):
+            await cache.set(
                 key,
                 _synthesize_response(
                     reply.text,
@@ -358,6 +371,7 @@ def _stream_and_record(
                     reply.prompt_tokens,
                     reply.completion_tokens,
                     reply.finish_reason,
+                    reasoning=reply.reasoning,
                 ),
             )
         await _record_turn(
@@ -375,10 +389,8 @@ def _stream_and_record(
             store_conversations=store_conversations,
         )
 
-    trailer = None
-    if web is not None:
-        trailer = {"object": "chat.completion.chunk", "choices": [], "localgate": web}
     return relay_stream(
+        started=started,
         lease=lease,
         targets=targets,
         per_key_limit=per_key_limit,
@@ -386,8 +398,15 @@ def _stream_and_record(
         payload=payload,
         render=lambda chunk: chunk if include_usage else _without_unasked_usage(chunk),
         record=record,
-        trailer=trailer,
+        trailer=_web_trailer(web),
     )
+
+
+def _web_trailer(web: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The last chunk of a stream that searched the web: its sources, or why there are none."""
+    if web is None:
+        return None
+    return {"object": "chat.completion.chunk", "choices": [], "localgate": web}
 
 
 @dataclass(frozen=True)
@@ -402,10 +421,13 @@ class StreamedReply:
     saw_tool_calls: bool
     #: As the backend sent it, or None if it never did.
     finish_reason: str | None
+    #: Concatenated ``delta.reasoning`` chunks when the model emitted thinking.
+    reasoning: str = ""
 
 
 async def relay_stream(
     *,
+    started: float,
     lease: Lease,
     targets: list[PooledBackend],
     per_key_limit: int | None,
@@ -425,6 +447,7 @@ async def relay_stream(
     and still bills the tokens produced so far.
     """
     assistant_text = ""
+    reasoning_parts: list[str] = []
     saw_tool_calls = False
     finish_reason: str | None = None
     finished = False
@@ -437,12 +460,22 @@ async def relay_stream(
             while True:
                 try:
                     async for chunk in stream:
-                        assistant_text += extract_delta(chunk)
+                        text = extract_delta(chunk)
+                        # A role or an empty delta can precede the first text.
+                        if text and not assistant_text:
+                            metrics.time_to_first_token_seconds.labels(
+                                model=payload["model"]
+                            ).observe(time.perf_counter() - started)
+                        assistant_text += text
                         choice = (chunk.get("choices") or [{}])[0]
                         finish_reason = choice.get("finish_reason") or finish_reason
                         delta = choice.get("delta")
-                        if isinstance(delta, dict) and delta.get("tool_calls"):
-                            saw_tool_calls = True
+                        if isinstance(delta, dict):
+                            if delta.get("tool_calls"):
+                                saw_tool_calls = True
+                            piece = delta.get("reasoning")
+                            if isinstance(piece, str) and piece:
+                                reasoning_parts.append(piece)
                         if isinstance(chunk.get("usage"), dict):
                             counts = chunk
                         relayed = render(chunk)
@@ -452,7 +485,7 @@ async def relay_stream(
                 except FAILOVER_ERRORS:
                     # Unreachable before the first token: another backend can still
                     # take the whole request. After it, the reply is half-sent.
-                    if assistant_text or current + 1 >= len(targets):
+                    if assistant_text or reasoning_parts or current + 1 >= len(targets):
                         raise
                     lease.release()
                     current += 1
@@ -496,23 +529,33 @@ async def relay_stream(
                             complete=False,
                             saw_tool_calls=saw_tool_calls,
                             finish_reason=finish_reason,
+                            reasoning="".join(reasoning_parts),
                         )
                     )
                 )
             )
 
-    await record(
-        StreamedReply(
-            text=assistant_text,
-            prompt_tokens=_reported(
-                counts, "prompt_tokens", count_message_tokens(payload["messages"])
-            ),
-            completion_tokens=_reported(counts, "completion_tokens", count_tokens(assistant_text)),
-            complete=True,
-            saw_tool_calls=saw_tool_calls,
-            finish_reason=finish_reason,
+    # The client has the whole reply and may hang up now, which cancels this task. The
+    # write runs as its own task, so it isn't lost or left holding the database lock.
+    write = asyncio.ensure_future(
+        record(
+            StreamedReply(
+                text=assistant_text,
+                prompt_tokens=_reported(
+                    counts, "prompt_tokens", count_message_tokens(payload["messages"])
+                ),
+                completion_tokens=_reported(
+                    counts, "completion_tokens", count_tokens(assistant_text)
+                ),
+                complete=True,
+                saw_tool_calls=saw_tool_calls,
+                finish_reason=finish_reason,
+                reasoning="".join(reasoning_parts),
+            )
         )
     )
+    _keep(write)
+    await asyncio.shield(write)
 
 
 def _without_unasked_usage(chunk: dict[str, Any]) -> dict[str, Any] | None:
@@ -562,13 +605,12 @@ async def _record_turn(
         if store_conversations:
             convo_repo = ConversationRepository(session)
             await convo_repo.add_message(session_id, api_key_id, "user", user_text)
-            await convo_repo.add_message(session_id, api_key_id, "assistant", assistant_text)
-
-        if store_conversations and settings.memory_enabled and assistant_text:
-            await _store_memory(
-                session, backend, settings, session_id, api_key_id, user_text, assistant_text
+            reply = await convo_repo.add_message(
+                session_id, api_key_id, "assistant", assistant_text
             )
-            await maybe_summarize(session, backend, settings, session_id, api_key_id)
+            if settings.memory_enabled and assistant_text:
+                await _store_memory(session, backend, settings, reply, user_text)
+                await maybe_summarize(session, backend, settings, session_id, api_key_id)
 
         await UsageRepository(session).record(
             api_key_id=api_key_id,
@@ -587,10 +629,8 @@ async def _store_memory(
     session: AsyncSession,
     backend: InferenceBackend,
     settings: Settings,
-    session_id: str,
-    api_key_id: str,
+    reply: ConversationMessage,
     user_text: str,
-    assistant_text: str,
 ) -> None:
     """Chunk and embed the exchange so a later turn can recall it.
 
@@ -598,17 +638,19 @@ async def _store_memory(
     the caller can see. Losing one turn from memory is worth a log line, not a
     failed request.
     """
-    exchange = f"User: {user_text}\nAssistant: {assistant_text}"
+    exchange = f"User: {user_text}\nAssistant: {reply.content}"
     repo = EmbeddingRepository(session)
     chunks = chunk_text(exchange, settings.chunk_size, settings.chunk_overlap)
     try:
         vectors = await embed_texts(backend, chunks, settings.embedding_model)
         for chunk, vector in zip(chunks, vectors, strict=True):
-            await repo.add_chunk(session_id, api_key_id, chunk, vector)
+            await repo.add_chunk(reply.session_id, reply.api_key_id, chunk, vector, commit=False)
+        # All chunks or none: the conversation may have been deleted meanwhile.
+        await ConversationRepository(session).commit_if_stored(reply.id)
     except httpx.HTTPError as exc:
         logger.warning(
             "memory_write_failed",
-            session_id=session_id,
+            session_id=reply.session_id,
             embedding_model=settings.embedding_model,
             error=describe_backend_failure(exc, settings.backend_url, settings.backend_type),
         )
@@ -636,8 +678,12 @@ def _synthesize_response(
     prompt_tokens: int,
     completion_tokens: int,
     finish_reason: str | None,
+    reasoning: str = "",
 ) -> dict[str, Any]:
     """Rebuild a non-streamed body from a stream we just relayed, so it can be cached."""
+    message: dict[str, Any] = {"role": "assistant", "content": content}
+    if reasoning:
+        message["reasoning"] = reasoning
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -646,7 +692,7 @@ def _synthesize_response(
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": content},
+                "message": message,
                 "finish_reason": finish_reason or "stop",
             }
         ],
@@ -658,21 +704,35 @@ def _synthesize_response(
     }
 
 
-def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
+def _uses_cache(settings: Settings, store_conversations: bool) -> bool:
+    """A key that stores no conversations leaves no reply in Redis either."""
+    return settings.cache_enabled and (store_conversations or not settings.redis_url)
+
+
+def _replay_cached(
+    response: dict[str, Any],
+    model: str,
+    trailer: dict[str, Any] | None = None,
+    *,
+    include_usage: bool = False,
+) -> StreamingResponse:
     """Replay a cached completion as SSE frames.
 
     A cache hit on a request that asked for ``stream: true`` still has to *look*
     like a stream: the client is parsing SSE and blocking on ``[DONE]``. The whole
     body arrives in a single frame, which is honest — there is nothing left to wait
-    for.
+    for. ``trailer`` is sent after it.
     """
     choice = (response.get("choices") or [{}])[0]
     message = choice.get("message") or {}
     content = message.get("content")
+    reasoning = message.get("reasoning")
     tool_calls = message.get("tool_calls") or []
     finish_reason = choice.get("finish_reason") or ("tool_calls" if tool_calls else "stop")
 
     delta: dict[str, Any] = {"role": "assistant"}
+    if isinstance(reasoning, str) and reasoning:
+        delta["reasoning"] = reasoning
     if content is not None:
         delta["content"] = content
     if tool_calls:
@@ -696,6 +756,11 @@ def _replay_cached(response: dict[str, Any], model: str) -> StreamingResponse:
                 ],
             }
         )
+        usage = response.get("usage")
+        if include_usage and isinstance(usage, dict):
+            yield sse_event({"choices": [], "usage": usage})
+        if trailer is not None:
+            yield sse_event(trailer)
         yield DONE
 
     return StreamingResponse(replay(), media_type="text/event-stream", headers=SSE_HEADERS)

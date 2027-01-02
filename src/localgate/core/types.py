@@ -19,11 +19,11 @@ import time
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from localgate.core.token_counter import decode_tokens
 
-Role = Literal["system", "user", "assistant", "tool", "function"]
+Role = Literal["system", "developer", "user", "assistant", "tool", "function"]
 
 
 class ChatMessage(BaseModel):
@@ -34,6 +34,12 @@ class ChatMessage(BaseModel):
     role: Role
     content: str | list[dict[str, Any]] | None = None
     name: str | None = None
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def _normalize_developer_role(cls, value: Role) -> Role:
+        # Local models, memory, and web search only recognize "system".
+        return "system" if value == "developer" else value
 
     def text(self) -> str:
         """Flattens content to plain text.
@@ -47,7 +53,7 @@ class ChatMessage(BaseModel):
         if isinstance(self.content, str):
             return self.content
         return " ".join(
-            part.get("text", "") for part in self.content if part.get("type") == "text"
+            part.get("text") or "" for part in self.content if part.get("type") == "text"
         ).strip()
 
 
@@ -80,20 +86,65 @@ class ChatCompletionRequest(BaseModel):
         return payload
 
 
+def _texts(items: list[str] | list[int] | list[list[int]]) -> list[str]:
+    """Texts from a list of strings, a flat list of token ids (one text) or a list of id lists."""
+    texts: list[str] = []
+    single: list[int] = []  # a flat list of ids is one text
+    for item in items:
+        if isinstance(item, int):
+            single.append(item)
+        else:
+            texts.append(item if isinstance(item, str) else decode_tokens(item))
+    return [decode_tokens(single)] if single else texts
+
+
 class CompletionRequest(BaseModel):
     """Body of the legacy ``POST /v1/completions``."""
 
     model_config = ConfigDict(extra="allow")
 
     model: str | None = None
-    prompt: str | list[str]
+    prompt: str | list[str] | list[int] | list[list[int]]
     stream: bool = False
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    n: int | None = Field(default=None, ge=1)
+    echo: bool | None = None
 
     def prompts(self) -> list[str]:
-        """The prompts to complete, each on its own."""
-        return [self.prompt] if isinstance(self.prompt, str) else self.prompt
+        """The prompts to complete, each on its own. Token ids are decoded, because a
+        local model has its own tokenizer and couldn't use them: a flat list of ids is
+        one prompt, a list of id lists is several."""
+        return [self.prompt] if isinstance(self.prompt, str) else _texts(self.prompt)
+
+
+class ResponsesRequest(BaseModel):
+    """Body of ``POST /v1/responses``. Fields not named here are refused by the route,
+    unless they are empty: extras are allowed only so that it can name them."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = None
+    input: str | list[dict[str, Any]]
+    instructions: str | None = None
+    stream: bool | None = None
+    max_output_tokens: int | None = Field(default=None, gt=0)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
+
+
+class MessagesRequest(BaseModel):
+    """Body of ``POST /v1/messages``. As for :class:`ResponsesRequest`, extras are allowed
+    only so that the route can refuse them by name."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = None
+    messages: list[dict[str, Any]] = Field(..., min_length=1)
+    system: str | list[dict[str, Any]] | None = None
+    max_tokens: int | None = Field(default=None, gt=0)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class EmbeddingsRequest(BaseModel):
@@ -103,20 +154,13 @@ class EmbeddingsRequest(BaseModel):
 
     model: str | None = None
     input: str | list[str] | list[int] | list[list[int]]
+    dimensions: int | None = Field(default=None, ge=1)
+    encoding_format: Literal["float", "base64"] = "float"
 
     def inputs(self) -> list[str]:
         """The texts to embed. Token ids are decoded, because a local model has its
         own tokenizer and couldn't use them."""
-        if isinstance(self.input, str):
-            return [self.input]
-        texts: list[str] = []
-        single: list[int] = []  # a flat list of ids is one text
-        for item in self.input:
-            if isinstance(item, int):
-                single.append(item)
-            else:
-                texts.append(item if isinstance(item, str) else decode_tokens(item))
-        return [decode_tokens(single)] if single else texts
+        return [self.input] if isinstance(self.input, str) else _texts(self.input)
 
 
 class Usage(BaseModel):
@@ -147,7 +191,7 @@ class ModelList(BaseModel):
 class EmbeddingItem(BaseModel):
     object: Literal["embedding"] = "embedding"
     index: int
-    embedding: list[float]
+    embedding: list[float] | str
 
 
 class EmbeddingsResponse(BaseModel):

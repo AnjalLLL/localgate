@@ -3,7 +3,10 @@
 import pytest
 from pydantic import ValidationError
 
-from localgate.config import INSECURE_ADMIN_KEY, Settings
+from localgate import paths
+from localgate.app import resolve_database_url
+from localgate.config import INSECURE_ADMIN_KEY, Settings, load_settings
+from localgate.core.db_config_store import save_database_url
 
 
 def test_defaults_are_sensible():
@@ -144,3 +147,45 @@ def test_backends_parse_from_json():
     )
     (spec,) = settings.backends
     assert (spec.name, spec.type, spec.models) == ("big", "ollama", ["llama3:70b"])
+
+
+def _write_env_files(tmp_path, monkeypatch, project: str | None, user: str | None) -> None:
+    monkeypatch.chdir(tmp_path)
+    if project is not None:
+        (tmp_path / ".env").write_text(f"LOCALGATE_DATABASE_URL={project}\n")
+    if user is not None:
+        paths.ensure_config_dir()
+        paths.user_env_file().write_text(f"LOCALGATE_DATABASE_URL={user}\n")
+
+
+PROJECT_URL = "sqlite+aiosqlite:///./project.db"
+USER_URL = "sqlite+aiosqlite:///./user.db"
+ENV_URL = "sqlite+aiosqlite:///./env.db"
+
+
+@pytest.mark.parametrize(
+    ("env", "project", "user", "expected"),
+    [
+        (ENV_URL, PROJECT_URL, USER_URL, ENV_URL),
+        (None, PROJECT_URL, USER_URL, PROJECT_URL),
+        (None, None, USER_URL, USER_URL),
+        ("", "", USER_URL, USER_URL),
+    ],
+)
+def test_database_url_order(tmp_path, monkeypatch, env, project, user, expected):
+    _write_env_files(tmp_path, monkeypatch, project, user)
+    if env is not None:
+        monkeypatch.setenv("LOCALGATE_DATABASE_URL", env)
+    assert load_settings().database_url == expected
+
+
+def test_database_url_defaults_to_the_data_directory(tmp_path, monkeypatch):
+    _write_env_files(tmp_path, monkeypatch, None, None)
+    default_db = paths.data_dir() / "localgate.db"
+    assert load_settings().database_url == f"sqlite+aiosqlite:///{default_db}"
+
+
+def test_a_saved_database_url_wins_over_an_env_file(tmp_path, monkeypatch):
+    _write_env_files(tmp_path, monkeypatch, PROJECT_URL, USER_URL)
+    save_database_url("sqlite+aiosqlite:///./saved.db")
+    assert resolve_database_url(load_settings()) == "sqlite+aiosqlite:///./saved.db"

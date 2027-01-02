@@ -73,9 +73,8 @@ async def _rank(
 ) -> list[float]:
     if backend is not None and embedding_model:
         try:
-            query_vec = await backend.embed(question, embedding_model)
-            vectors = await asyncio.gather(*(backend.embed(p, embedding_model) for p in passages))
-            return [_cosine(query_vec, v) for v in vectors]
+            query_vec, *vectors = await backend.embed_many([question, *passages], embedding_model)
+            return [_cosine(query_vec, v) for _, v in zip(passages, vectors, strict=True)]
         except Exception as exc:  # noqa: BLE001 — fall back to lexical ranking
             logger.info("web_rank_embedding_unavailable", error=str(exc))
     return [_overlap(question, p) for p in passages]
@@ -121,14 +120,23 @@ async def research(
     else:
         texts = [r.snippet for r in results]
 
-    sources: list[Source] = []
+    pages: list[tuple[SearchResult, list[str]]] = []
     for result, text in zip(results, texts, strict=True):
         passages = chunk_text(text, chunk_size=180, overlap=30) or [result.snippet]
         passages = [p for p in passages if p.strip()][:40]
-        if not passages:
-            continue
-        scores = await _rank(question, passages, backend, embedding_model)
-        ranked = sorted(zip(scores, range(len(passages)), strict=True), reverse=True)
+        if passages:
+            pages.append((result, passages))
+    if not pages:
+        return []
+
+    # Ranked together, so the backend gets the passages of every page in one call.
+    scores = iter(
+        await _rank(question, [p for _, ps in pages for p in ps], backend, embedding_model)
+    )
+
+    sources: list[Source] = []
+    for result, passages in pages:
+        ranked = sorted(((next(scores), i) for i in range(len(passages))), reverse=True)
         chosen: list[str] = []
         used = 0
         # Keep the best passages, in their original order, within the budget.

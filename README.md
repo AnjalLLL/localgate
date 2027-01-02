@@ -275,7 +275,7 @@ localgate db current                     # current schema revision
 localgate db set-url <url>               # test and save a new database URL
 
 localgate discover                       # gateways on this network
-localgate login --url https://gw.example.com --api-key <key>   # connect to a remote gateway
+localgate login --url https://gw.example.com                  # connect to a remote gateway
 localgate whoami                         # your limits and usage on the connected gateway
 localgate logout                         # forget the gateway; use this machine's models
 
@@ -398,11 +398,15 @@ localgate code --plan                              # writes are queued and revie
   tasks in throwaway directories (read, fix, create, multi-file rename, large-file edit, delete,
   multi-step, stay-in-project) and checks the result on disk. Every tool call is also logged
   (redacted) and shown per model in the dashboard's **Agent runs** page.
-- **MCP servers** (config-driven, stdio only): list servers in
-  `~/.config/localgate/mcp_servers.json` (`[{"name": "...", "command": "...", "args": [...]}]`)
-  and their tools are connected at startup and offered to the model as `mcp__<server>__<tool>`.
-  A server that fails to connect is skipped with a warning, not a reason to fail the whole
-  session. `/mcp` in the REPL lists what's connected; `--no-mcp` skips connecting for one run.
+- **MCP servers** (config-driven, stdio or Streamable HTTP): list servers in
+  `~/.config/localgate/mcp_servers.json` — either a local command
+  (`[{"name": "...", "command": "...", "args": [...]}]`) or a Streamable HTTP endpoint with
+  optional headers (`[{"name": "shop", "url": "http://localhost:8000/mcp", "headers": {"Authorization": "Bearer ..."}}]`).
+  Their tools are connected at startup and offered to the model as `mcp__<server>__<tool>`.
+  An entry with both or neither of `command` and `url` is skipped with a warning, and a server
+  that fails to connect is skipped with a warning, not a reason to fail the whole session.
+  Header values are never logged or shown. `/mcp` in the REPL lists what's connected;
+  `--no-mcp` skips connecting for one run.
 - Conversation history and recalled context persist per project (`.localgate/session_id`),
   reusing the same RAG memory layer as the HTTP API — re-running it in a project you worked
   on before picks up where you left off. Disable with `--no-memory` or `LOCALGATE_MEMORY_ENABLED=false`.
@@ -464,7 +468,7 @@ Once the gateway is running, hand out keys and connect from any machine:
 
 ```bash
 localgate keys create --name alice      # on the server
-localgate login --url https://gw.example.com --api-key <key>   # on Alice's machine
+localgate login --url https://gw.example.com                  # on Alice's machine
 localgate code --remote "refactor auth.py"    # runs inference on your gateway
 ```
 

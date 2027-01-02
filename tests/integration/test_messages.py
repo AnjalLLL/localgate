@@ -1,0 +1,230 @@
+"""``/v1/messages``: a text request in Anthropic's format, answered through the chat route."""
+
+import httpx
+import pytest
+
+from localgate.core.errors import ServiceBusyError
+
+HELLO = {
+    "model": "fake-model",
+    "max_tokens": 100,
+    "messages": [{"role": "user", "content": "Hello"}],
+}
+
+
+@pytest.fixture
+def headers(api_key):
+    return {"x-api-key": api_key[1], "anthropic-version": "2023-06-01"}
+
+
+async def _create(client, headers, **body):
+    return await client.post("/v1/messages", headers=headers, json={**HELLO, **body})
+
+
+def _error(resp):
+    """The type and the message of an error, which has Anthropic's shape and nothing more."""
+    body = resp.json()
+    assert body == {
+        "type": "error",
+        "error": {"type": body["error"]["type"], "message": body["error"]["message"]},
+    }
+    return body["error"]["type"], body["error"]["message"]
+
+
+async def test_a_text_reply_in_anthropics_format(client, headers):
+    resp = await _create(client, headers)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body.pop("id").startswith("msg_")
+    assert body == {
+        "type": "message",
+        "role": "assistant",
+        "model": "fake-model",
+        "content": [{"type": "text", "text": "Echo: Hello"}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {
+            "input_tokens": 1,
+            "output_tokens": 2,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+        },
+    }
+
+
+async def test_the_request_reaches_the_backend_as_a_chat(app, client, headers):
+    first = (await _create(client, headers)).json()
+    cached = {"type": "text", "text": "Be brief.", "cache_control": {"type": "ephemeral"}}
+    resp = await _create(
+        client,
+        headers,
+        system=[cached, {"type": "text", "text": "Answer in French."}],
+        messages=[
+            *HELLO["messages"],
+            # A client keeps the conversation by sending the reply's content back.
+            {"role": "assistant", "content": first["content"]},
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": "And"}, {"type": "text", "text": "now?"}],
+            },
+        ],
+        max_tokens=50,
+        temperature=0.5,
+        top_p=0.9,
+        metadata={"user_id": "u1"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    call = app.state.backend.calls[-1]
+    assert call["messages"] == [
+        {"role": "system", "content": "Be brief.\n\nAnswer in French."},
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Echo: Hello"},
+        {"role": "user", "content": "And\n\nnow?"},
+    ]
+    assert (call["max_tokens"], call["temperature"], call["top_p"]) == (50, 0.5, 0.9)
+    assert "metadata" not in call
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "stop_reason"),
+    [("stop", "end_turn"), (None, "end_turn"), ("length", "max_tokens")],
+)
+async def test_a_cut_off_reply_says_so(app, client, headers, finish_reason, stop_reason):
+    async def chat(_request):  # no usage either: the counts are then localgate's own
+        return {"choices": [{"message": {"content": "Once upon"}, "finish_reason": finish_reason}]}
+
+    app.state.backend.chat = chat
+    body = (await _create(client, headers)).json()
+
+    assert body["stop_reason"] == stop_reason
+    assert body["usage"]["input_tokens"] > 0
+    assert body["usage"]["output_tokens"] == 2
+
+
+@pytest.mark.parametrize(
+    ("sent", "named"),
+    [
+        ({"stream": True}, "`stream`"),
+        ({"tools": [{"name": "add", "input_schema": {"type": "object"}}]}, "`tools`"),
+        ({"stop_sequences": ["END"]}, "`stop_sequences`"),
+        ({"thinking": {"type": "enabled", "budget_tokens": 1024}}, "`thinking`"),
+        ({"top_k": 0}, "`top_k`"),
+        ({"messages": [{"role": "user", "content": [{"type": "image", "source": {}}]}]}, "'image'"),
+        ({"system": [{"type": "document"}]}, "`system[0]`"),
+    ],
+)
+async def test_what_is_not_supported_is_refused_by_name(app, client, headers, sent, named):
+    resp = await _create(client, headers, **sent)
+
+    assert resp.status_code == 400, resp.text
+    kind, message = _error(resp)
+    assert kind == "invalid_request_error"
+    assert named in message
+    assert app.state.backend.calls == []
+
+
+async def test_empty_values_count_as_not_sent(client, headers):
+    unused = {"stream": False, "tools": [], "stop_sequences": None, "system": ""}
+    resp = await _create(client, headers, thinking={"type": "disabled"}, **unused)
+
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [{"content": "Hello"}],
+        [{"role": "system", "content": "Hello"}],
+        [{"role": ["user"], "content": "Hello"}],
+        [{"role": "user"}],
+        [{"role": "user", "content": [{"type": "text"}]}],
+        [{"role": "user", "content": {"type": "text", "text": "Hello"}}],
+    ],
+)
+async def test_a_malformed_message_is_a_400(client, headers, bad):
+    resp = await _create(client, headers, messages=bad)
+
+    assert resp.status_code == 400, resp.text
+    kind, message = _error(resp)
+    assert kind == "invalid_request_error"
+    assert "`messages[0]" in message
+
+
+@pytest.mark.parametrize("body", [{}, {"messages": []}, {**HELLO, "max_tokens": 0}])
+async def test_a_body_that_fails_validation_has_anthropics_error(client, headers, body):
+    resp = await client.post("/v1/messages", headers=headers, json=body)
+
+    assert resp.status_code == 422
+    assert _error(resp)[0] == "invalid_request_error"
+
+
+async def test_the_key_comes_in_either_header(client, api_key, auth_headers):
+    assert (await _create(client, auth_headers)).status_code == 200
+    # Tools set up for Anthropic may send a key of theirs beside ours: the bearer token counts.
+    assert (await _create(client, {**auth_headers, "x-api-key": "other"})).status_code == 200
+    assert (await client.get("/v1/models", headers={"x-api-key": api_key[1]})).status_code == 200
+
+    for bad in ({}, {"x-api-key": ""}, {"x-api-key": "wrong"}):
+        resp = await _create(client, bad)
+        assert (resp.status_code, _error(resp)[0]) == (401, "authentication_error")
+
+
+async def test_the_keys_limits_and_usage_apply(app, client, admin_headers):
+    created = await client.post(
+        "/admin/keys",
+        headers=admin_headers,
+        json={
+            "name": "limited",
+            "allowed_models": ["fake-model"],
+            "max_tokens": 64,
+            "token_quota": 3,
+        },
+    )
+    headers = {"x-api-key": created.json()["api_key"]}
+
+    refused = await _create(client, headers, model="other")
+    assert (refused.status_code, _error(refused)[0]) == (403, "permission_error")
+
+    assert (await _create(client, headers, max_tokens=5000)).status_code == 200
+    assert app.state.backend.calls[-1]["max_tokens"] == 64
+    used = (await client.get("/v1/usage", headers=headers)).json()
+    assert (used["request_count"], used["prompt_tokens"], used["completion_tokens"]) == (1, 1, 2)
+
+    over = await _create(client, headers)
+    assert (over.status_code, _error(over)[0]) == (429, "rate_limit_error")
+
+
+async def test_a_backend_failure_has_anthropics_error(app, client, headers):
+    async def chat(_request):
+        raise httpx.ConnectError("refused")
+
+    app.state.backend.chat = chat
+    resp = await _create(client, headers)
+
+    assert resp.status_code == 502
+    kind, message = _error(resp)
+    assert kind == "api_error"
+    assert "Could not reach the inference backend" in message
+
+
+async def test_a_full_queue_is_anthropics_overloaded_error(app, client, headers, monkeypatch):
+    async def busy(*_args):
+        raise ServiceBusyError("The queue is full.", code="queue_full", retry_after=2)
+
+    monkeypatch.setattr("localgate.api.chat.call_with_failover", busy)
+    resp = await _create(client, headers)
+
+    assert (resp.status_code, resp.headers["retry-after"]) == (503, "2")
+    assert _error(resp) == ("overloaded_error", "The queue is full.")
+
+
+async def test_a_session_id_keeps_the_conversation(client, headers, auth_headers):
+    assert (await _create(client, {**headers, "X-Session-ID": "s1"})).status_code == 200
+
+    stored = (await client.get("/v1/conversations/s1", headers=auth_headers)).json()
+    assert [(m["role"], m["content"]) for m in stored["messages"]] == [
+        ("user", "Hello"),
+        ("assistant", "Echo: Hello"),
+    ]

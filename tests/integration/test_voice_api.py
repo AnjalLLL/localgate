@@ -5,6 +5,8 @@ voice is installed (see tests/unit/test_voice.py)."""
 import io
 import wave
 
+import pytest
+
 from localgate.voice.stt import Transcript
 
 
@@ -78,6 +80,78 @@ async def test_transcription_accepts_multipart_and_raw_bodies(app, client, auth_
     )
     assert raw.status_code == 200
     assert app.state.stt.received == [(audio, "ne"), (audio, "en")]
+
+
+@pytest.mark.parametrize("upload_as", ["multipart", "raw"])
+async def test_transcription_text_format_returns_plain_text(app, client, auth_headers, upload_as):
+    app.state.stt = FakeSTT()
+    audio = wav_bytes()
+    if upload_as == "multipart":
+        resp = await client.post(
+            "/v1/audio/transcriptions",
+            headers=auth_headers,
+            files={"file": ("a.wav", audio, "audio/wav")},
+            data={"response_format": "text", "language": "en"},
+        )
+    else:
+        resp = await client.post(
+            "/v1/audio/transcriptions",
+            headers={**auth_headers, "content-type": "audio/webm"},
+            params={"response_format": "text", "language": "en"},
+            content=audio,
+        )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/plain")
+    assert resp.text == "hello there"
+    assert app.state.stt.received == [(audio, "en")]
+
+
+@pytest.mark.parametrize("upload_as", ["multipart", "raw"])
+async def test_transcription_json_format_returns_json(app, client, auth_headers, upload_as):
+    app.state.stt = FakeSTT()
+    audio = wav_bytes()
+    if upload_as == "multipart":
+        resp = await client.post(
+            "/v1/audio/transcriptions",
+            headers=auth_headers,
+            files={"file": ("a.wav", audio, "audio/wav")},
+            data={"response_format": "json"},
+        )
+    else:
+        resp = await client.post(
+            "/v1/audio/transcriptions",
+            headers={**auth_headers, "content-type": "audio/webm"},
+            params={"response_format": "json"},
+            content=audio,
+        )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("application/json")
+    assert resp.json() == {"text": "hello there", "language": "en", "duration": 0.5}
+
+
+@pytest.mark.parametrize("response_format", ["srt", "vtt"])
+async def test_transcription_rejects_invalid_formats_before_transcribing(
+    app, client, auth_headers, response_format
+):
+    app.state.stt = FakeSTT()
+    audio = wav_bytes()
+    multipart = await client.post(
+        "/v1/audio/transcriptions",
+        headers=auth_headers,
+        files={"file": ("a.wav", audio, "audio/wav")},
+        data={"response_format": response_format},
+    )
+    assert multipart.status_code == 400
+    assert multipart.json()["error"]["code"] == "unsupported_format"
+    raw = await client.post(
+        "/v1/audio/transcriptions",
+        headers={**auth_headers, "content-type": "audio/webm"},
+        params={"response_format": response_format},
+        content=audio,
+    )
+    assert raw.status_code == 400
+    assert raw.json()["error"]["code"] == "unsupported_format"
+    assert app.state.stt.received == []
 
 
 async def test_empty_upload_is_rejected(app, client, auth_headers):

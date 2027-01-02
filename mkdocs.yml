@@ -11,6 +11,7 @@ theme:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - Coding agent: coding-agent.md
   - Configuration: configuration.md
   - CLI reference: cli.md
   - API reference: api-reference.md

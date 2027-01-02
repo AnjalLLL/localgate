@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import CursorResult, delete, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from localgate.db.models import ConversationMessage, ConversationSummary
+from localgate.db.models import ConversationMessage, ConversationSummary, MemoryChunk
 
 
 class ConversationRepository:
@@ -21,8 +22,10 @@ class ConversationRepository:
             session_id=session_id, api_key_id=api_key_id, role=role, content=content
         )
         self.session.add(message)
-        await self.session.commit()
+        # Read back before the commit: right after it, the conversation may be deleted.
+        await self.session.flush()
         await self.session.refresh(message)
+        await self.session.commit()
         return message
 
     async def recent(
@@ -62,7 +65,47 @@ class ConversationRepository:
         )
         return int((await self.session.execute(stmt)).scalar_one())
 
-    async def list_sessions(self, api_key_id: str | None = None, limit: int = 50) -> list[dict]:
+    async def commit_if_stored(self, message_id: str) -> bool:
+        """Commit what was added to the session, or drop it if this message is gone.
+
+        Memory is written well after the message it comes from, and by then the
+        conversation may have been deleted. A delete can't come between the check and
+        the commit: the flush takes SQLite's write lock, and elsewhere the message row
+        is locked.
+        """
+        await self.session.flush()
+        stmt = (
+            select(ConversationMessage.id)
+            .where(ConversationMessage.id == message_id)
+            .with_for_update(read=True)
+        )
+        if (await self.session.execute(stmt)).scalar_one_or_none() is None:
+            await self.session.rollback()
+            return False
+        await self.session.commit()
+        return True
+
+    async def delete(self, session_id: str, api_key_id: str) -> bool:
+        """Delete everything a later turn could recall of this session, in one
+        transaction. False if the key has nothing stored under that id."""
+        deleted = 0
+        for model in (ConversationMessage, ConversationSummary, MemoryChunk):
+            # Cast for the row count, as in `APIKeyRepository.revoke`.
+            result = cast(
+                CursorResult[Any],
+                await self.session.execute(
+                    delete(model).where(
+                        model.session_id == session_id, model.api_key_id == api_key_id
+                    )
+                ),
+            )
+            deleted += result.rowcount
+        await self.session.commit()
+        return deleted > 0
+
+    async def list_sessions(
+        self, api_key_id: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[dict]:
         """Session index for the dashboard: id, message count, last activity."""
         stmt = (
             select(
@@ -71,8 +114,9 @@ class ConversationRepository:
                 func.max(ConversationMessage.created_at).label("last_message_at"),
             )
             .group_by(ConversationMessage.session_id)
-            .order_by(desc("last_message_at"))
+            .order_by(desc("last_message_at"), ConversationMessage.session_id)
             .limit(limit)
+            .offset(offset)
         )
         if api_key_id is not None:
             stmt = stmt.where(ConversationMessage.api_key_id == api_key_id)
@@ -138,6 +182,8 @@ class SummaryRepository:
         covers_until: datetime,
         message_count: int,
     ) -> ConversationSummary:
+        """Add a summary without committing it: see
+        :meth:`ConversationRepository.commit_if_stored`."""
         summary = ConversationSummary(
             session_id=session_id,
             api_key_id=api_key_id,
@@ -146,6 +192,6 @@ class SummaryRepository:
             message_count=message_count,
         )
         self.session.add(summary)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(summary)
         return summary

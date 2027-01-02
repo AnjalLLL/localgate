@@ -48,7 +48,8 @@ sharing by default.
 | `--public` | off | Also open an internet address through a free Cloudflare tunnel. It changes at every start. |
 | `--host` | `LOCALGATE_HOST` | Interface to bind. |
 | `--port` | `LOCALGATE_PORT` (`8000`) | Port to bind. |
-| `--workers` | `1` | Worker processes. Each has its own prompt cache, and its own rate limits unless `LOCALGATE_REDIS_URL` is set. |
+| `--workers` | `1` | Worker processes. Each has its own prompt cache and rate limits unless `LOCALGATE_REDIS_URL` is set. |
+| `--reload` | off | For development: restart when a Python file in or below the current directory changes. Runs one process, whatever `--workers` says. On Windows, a restart also closes the `--public` address. |
 | `--proxy-headers` / `--no-proxy-headers` | off | Trust `X-Forwarded-For` and `X-Forwarded-Proto` from a reverse proxy. |
 | `--forwarded-allow-ips` | `FORWARDED_ALLOW_IPS` | The proxy addresses to trust, comma-separated, or `*`. Needs `--proxy-headers`. |
 
@@ -123,8 +124,10 @@ localgate deploy --domain gw.example.com --target compose -o deploy/
 
 ## `localgate health`
 
-Checks that the inference backend and the database can be reached, and counts the backend's
-models. Exits with 1 if either check fails.
+Checks that the configured inference backend(s) and the database can be reached, and counts
+each reachable backend's models. When `LOCALGATE_BACKENDS` is set, each entry is checked and
+printed on its own line with its name and address instead of `LOCALGATE_BACKEND_URL`. Exits
+with 1 if any backend or the database check fails.
 
 ```bash
 localgate health
@@ -194,13 +197,13 @@ localgate keys list --json
 
 ### `localgate keys update`
 
-Changes a key's limits without reissuing it. Takes the key's id from `keys list` and only the
-options you want to change, which are the ones of [`keys create`](#localgate-keys-create)
-without `--name`. To remove a limit, pass `0` to `--max-tokens`, `--quota` or
-`--max-concurrent`, `any` to `--models`, or `never` to `--expires`.
+Changes a key's name or limits without reissuing it. Takes the key's id from `keys list` and only
+the options you want to change, which are the same as [`keys create`](#localgate-keys-create)
+(including `--name` / `-n` to rename the key). To remove a limit, pass `0` to `--max-tokens`,
+`--quota` or `--max-concurrent`, `any` to `--models`, or `never` to `--expires`.
 
 ```bash
-localgate keys update <id> --rate-limit 120 --quota 0
+localgate keys update <id> --name ci-runner --rate-limit 120 --quota 0
 ```
 
 ### `localgate keys revoke`
@@ -213,7 +216,8 @@ localgate keys revoke <id>
 
 ### `localgate keys usage`
 
-Prints a key's request count, tokens and average latency as JSON.
+Prints a key's request count, tokens and average latency as JSON. An unknown key ID
+prints an error and exits with code 1; an existing unused key still reports zeros.
 
 ```bash
 localgate keys usage <id>
@@ -329,6 +333,8 @@ and on the gateway. `--timeout` sets how many seconds to listen (default `3`).
 localgate discover --timeout 10
 ```
 
+Use `--json` to print a JSON array with each gateway’s name, URL and version. An empty result prints `[]` and exits with status 1.
+
 ## `localgate login`
 
 Connects this machine to a gateway on another one. It checks the key first and saves the
@@ -337,10 +343,10 @@ connection for `localgate code`. You don't need it for a gateway on this machine
 | Option | Description |
 |---|---|
 | `--url` | The gateway's address, or its name from [`discover`](#localgate-discover). Required. |
-| `--api-key` | An API key from that gateway, not its admin key. Required. |
+| `--api-key` | An API key from that gateway, not its admin key. Optional; if omitted, `login` prompts for it without echoing. |
 
 ```bash
-localgate login --url http://192.168.1.20:8000 --api-key lg_...
+localgate login --url http://192.168.1.20:8000
 ```
 
 ## `localgate whoami`

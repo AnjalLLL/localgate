@@ -4,13 +4,221 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.7.0] — 2027-01-02
+
+### Added
+
+- With `LOCALGATE_REDIS_URL` set, the prompt cache is in Redis too, so all workers share it and
+  it survives a restart. Replies are stored there as plain text until they expire, except for
+  keys whose conversations aren't stored. If Redis is down, the cache is skipped.
+- `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
+- `POST /v1/messages`, a first version of Anthropic's Messages API for text: `messages`, `system`,
+  `max_tokens`, `temperature` and `top_p`. Streaming, tools and anything else give a 400 that names it.
+- Client routes also accept the API key in the `x-api-key` header.
+- Images in chat messages reach vision models on Ollama. They must be sent as base64 (`data:` URLs);
+  a web address gives a 400, because localgate doesn't download it.
+- MCP servers in `~/.config/localgate/mcp_servers.json` can now be Streamable HTTP endpoints
+  (`{"name": ..., "url": ..., "headers": ...}`) as well as local commands; header values are
+  never logged, and an entry with both or neither of `command` and `url` is skipped with a warning.
+- `GET /v1/conversations` has an `offset`, to read more than one page.
+- `POST /v1/responses` supports `top_p`, and `text` with the plain text format.
+- A [Grafana dashboard](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json)
+  for the Prometheus metrics.
+
+### Fixed
+
+- A message part with a `null` text now counts as empty text instead of causing a 500 error.
+- `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
+- `top_k`, `min_p` and `repeat_penalty` are no longer dropped on Ollama. Values in `options` win.
+- `POST /v1/completions` refuses `n` above 1 and `"echo": true` with a 400 instead of ignoring them.
+- Error messages no longer contain "Value error,".
+- `localgate users passwd` checks that the account exists before it asks for a password.
+- `localgate serve --port` and `localgate service install --port` accept only 1 to 65535,
+  and `localgate audit --limit` accepts only 1 or more. Other values exit with code 2
+  before anything starts.
+
+## [1.6.0] — 2026-12-30
+
+### Added
+
+- `POST /v1/responses`, a first version of OpenAI's Responses API for text: `input`,
+  `instructions`, `max_output_tokens` and `temperature`. Anything else gives a 400 that names it.
+- `localgate login --url ...` now prompts for the API key without echoing it when `--api-key`
+  is omitted (`--api-key` still works for scripts).
+- `PATCH /admin/keys/{id}` and `localgate keys update --name` now allow renaming an API key
+  (1 to 100 characters, non-null) and record the change in the audit log.
+- `examples/openai_sdk_example.py` now shows tool calling: offer a tool, run it, and send the
+  result back.
+- `examples/openai_sdk_example.mjs` now shows tool calling too: offer a tool, run it, and send
+  the result back with the same `tool_call_id`.
+- The API reference now documents `GET /v1/usage` and `GET /admin/audit`.
+
+### Changed
+
+- CLI hints now show `localgate login --url <url>` without `--api-key <key>`, since
+  `login` asks for the key. The README examples are updated to match.
+
+### Fixed
+
+- A streamed reply is saved even if the client closes the connection right after `[DONE]`, as
+  some SDKs do. Before, its usage and history were often lost, so it didn't count towards the
+  key's token quota, and the next requests could fail with "database is locked" on SQLite.
+- API key names made only of spaces are now refused when a key is created or renamed
+  (`POST /admin/keys`, `PATCH /admin/keys/{id}`, `localgate keys create` and
+  `localgate keys update`), the same way as an empty name. Names with spaces inside
+  like `my app` still work.
+- Release the simulated slow tool after the timeout test instead of waiting ten seconds
+  during teardown.
+
+## [1.5.2] — 2026-12-29
+
+### Fixed
+
+- Preserve `reasoning` when caching streamed chat replies and include it in `delta` when
+  replaying cached replies as streams.
+- Accept messages with role `developer` on `/v1/chat/completions` and normalize them to
+  `system` for local backends, memory, and web search.
+- `localgate service status` and `service logs` report a missing system tool with a short
+  message and exit code 1 instead of a `FileNotFoundError` traceback.
+- The API reference now documents both conversation limits and shows which
+  `/health` fields are visible to each caller.
+- `POST /v1/audio/transcriptions` now honors `response_format`: `text` returns plain
+  text, and unsupported formats are rejected with a 400 `unsupported_format` error.
+- `tool_choice: "none"` now drops `tools` on Ollama's native `/api/chat` path, so the
+  model is no longer offered tools the client explicitly ruled out.
+- `/admin/export` summaries now include `api_key_id` and `created_at`, so summaries
+  from different keys that share a `session_id` can be told apart.
+- `localgate doctor --help` no longer claims it checks backend reachability (use
+  `localgate health` for that), and `localgate code --help` now lists all four themes,
+  including the default `sunrise`.
+
+## [1.5.1] — 2026-12-29
+
+### Added
+
+- `/v1/embeddings` supports `"encoding_format": "base64"`, which makes the reply much smaller. The
+  value was ignored before.
+- Add a coding-agent guide covering model choice, project instructions, review modes and benchmarks.
+
+### Fixed
+
+- Return a 404 `key_not_found` error when requesting usage for an unknown API key.
+- Preserve Ollama native thinking controls and the provider-supplied `reasoning` field in
+  normal and streaming chat responses, separately from answer content. Map OpenAI
+  reasoning-effort aliases `minimal` to `low` and `xhigh` / `ultra` to `max`. A model that
+  can't think still answers when a client sends `reasoning_effort`.
+- Include OpenAI-compatible completion metadata on native Ollama chat replies and
+  streaming chunks, with a stable completion ID and creation time per stream.
+- Fill in `tool_name` on native Ollama `/api/chat` tool results from the matching
+  assistant `tool_calls` entry when the tool message omits `name`.
+- `localgate serve` now always passes `proxy_headers` to uvicorn, so `--no-proxy-headers`
+  and the default actually ignore `X-Forwarded-*` headers instead of inheriting uvicorn's
+  `127.0.0.1` default; `--forwarded-allow-ips` without `--proxy-headers` now exits with
+  code 2. If you run localgate behind a reverse proxy on the same machine, pass
+  `--proxy-headers` (and `--forwarded-allow-ips` if needed).
+- `localgate health` now checks every backend in `LOCALGATE_BACKENDS` (printing each
+  entry's name, address and model count on its own line and exiting with 1 if any is
+  unreachable) instead of checking `LOCALGATE_BACKEND_URL`.
+- `avg_latency_ms` in `/v1/usage` and `/admin/usage` was too low. Embeddings now record how long
+  they took, and replies from the cache no longer count as 0 ms in the average.
+- `LOCALGATE_DATABASE_URL` in `./.env` or the per-user `localgate.env` now takes effect. It was
+  ignored without a message, and localgate used the SQLite file in its data directory. **If one of
+  your env files has this line, localgate uses that database after the update**, and your keys and
+  history stay in the old one. That includes a `.env` copied from `.env.example`, which used to set
+  `./localgate.db`. Remove the line to stay on the default database. `localgate doctor` shows the
+  database in use and names the file its URL came from.
+
+## [1.5.0] — 2026-12-28
+
+### Added
+
+- `DELETE /v1/conversations/{session_id}` deletes one of the calling key's conversations: its
+  messages, summaries and memory chunks. Usage records stay.
+
+### Changed
+
+- Cover terminal audio playback, recording and unavailable-device errors with hardware-free tests.
+- The docs workflow builds every pull request that touches `docs/**` or `mkdocs.yml` with
+  `mkdocs build --strict`; deployment still runs only from `main`.
+- Document the queue metrics in the deployment and API references:
+  `localgate_inference_active`, `localgate_inference_queued` and
+  `localgate_queue_rejected_total`, plus how to read saturation and which settings size the
+  slots and queue.
+- Request-duration and first-token latency histograms retain their short buckets and
+  distinguish slow inference up to 300 seconds instead of grouping everything above 10.
+- `docs/configuration.md` now lists `LOCALGATE_TOOL_TIMEOUT_READ`, `_WRITE` and `_DELEGATE`
+  individually, and the `LOCALGATE_CANIOLLAMA_*` settings. A unit test fails when a `Settings`
+  field is missing from the page, except `LOCALGATE_BEHIND_TUNNEL`, which localgate sets itself.
+- `examples/langchain_example.py` reads the same environment variables as the OpenAI SDK
+  example and demonstrates normal chat, streaming and embeddings with LangChain.
+- Add `examples/openai_sdk_example.mjs`, a Node.js OpenAI SDK example covering chat,
+  streaming and memory through `X-Session-ID`.
+- `GET`, `PATCH`, and `DELETE /admin/keys/{id}`, and `POST /admin/keys/{id}/reveal`, now
+  return HTTP `404` (`not_found_error`, code `key_not_found`) instead of `400` when the
+  key id does not exist.
+
+### Fixed
+
+- `localgate keys create` and `keys update` reject invalid numeric limits and create also
+  checks the key name length, matching the admin API. Zero still clears optional limits
+  on update.
+- `localgate keys usage` now exits with an error for an unknown key ID rather than
+  printing an apparently valid summary of zero usage.
+- Cancel a running embeddings backend request when the client disconnects, releasing its inference slot rather than continuing unused work.
+- Replay cached streamed token counts when the client asks for stream usage.
+- `localgate keys create` (and its help text and docs) now reports accurately whether an
+  encrypted copy of the key was stored so an admin can show it again, instead of always
+  claiming it cannot be shown again.
+- `keys create` and `POST /admin/keys` refuse an expiry that is not in the future: exit code 2
+  in the terminal and `422` from the API. A new key that is already dead was accepted without a
+  word. Ending a key now is still `keys update --expires` or a `PATCH`, which may set a past
+  date.
+- A duration too long for `--expires` (for example `99999999999d`) reports that it is too long
+  instead of failing with an `OverflowError` traceback.
+- Chats on Ollama no longer ignore `response_format`, `max_completion_tokens`,
+  `frequency_penalty` and `presence_penalty`, so JSON mode and JSON schemas work. A `format` or
+  `options` sent by the client still wins.
+- `localgate audit` and the dashboard's Activity page also show keys created, changed or revoked
+  in the terminal, with the name and limits. Only changes made in the dashboard or the admin API
+  were recorded.
+- With the prompt cache on, a repeated `web_search` chat keeps its `localgate` part with the
+  citations, streamed or not. The cached reply used to arrive without it.
+
+## [1.4.0] — 2026-12-28
+
+### Added
+
+- `/metrics` reports the wait for the first text in streamed chat and text completions by
+  model, including queue time. The histogram skips cached replies and streams without text.
+- `GET /v1/models/{model}` retrieves a single model or alias from the calling key's model list,
+  including IDs such as `org/model`.
+- `/v1/completions` accepts token ids as `prompt`: a list of ids is one prompt, and a list of
+  lists is several. They are read as `cl100k_base`, and an id that doesn't exist gives a 400.
+- `localgate discover --json` prints the gateways it finds as JSON.
+- Python 3.14 is supported.
 
 ### Changed
 
 - `/v1/completions` completes each prompt of a list on its own and returns one choice per prompt,
   as OpenAI's API does. It used to join them into one prompt with a single reply. A list of
   several prompts can't be combined with `"stream": true`, and an empty list gives a 400.
+- To rank web search results, the question and the passages of all pages are embedded with one
+  `embed_many` call, so in batches of up to 32 texts. It used to be one request per text, all
+  passages of a page at the same time.
+
+### Fixed
+
+- A client that hangs up while waiting for a non-streamed reply stops the backend and frees its
+  slot, as `docs/sharing.md` says. The backend used to finish the reply first.
+- `localgate serve --reload`, which `make run` uses, starts the gateway and restarts it when the
+  code changes. It used to exit with code 3 and no message.
+- With `--workers` and `--port`, an internet address opened from the dashboard leads to the port
+  the gateway is on. It used to lead to `LOCALGATE_PORT`.
+- `/v1/embeddings` no longer ignores `dimensions`. It is passed on to the backend, and if the
+  vectors come back in another size, the answer is a 400 that names it. Backend plugins keep working
+  unchanged and can set `accepts_dimensions` to receive it.
+- A key's reply limit (`--max-tokens`) also applies to `max_completion_tokens`, llama.cpp's
+  `n_predict` and a negative `num_predict` in Ollama's `options`. They could get past it.
 
 ## [1.3.0] — 2026-12-25
 
