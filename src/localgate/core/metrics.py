@@ -74,6 +74,13 @@ backend_up = Gauge(
     registry=REGISTRY,
 )
 
+backend_reachable = Gauge(
+    "localgate_backend_reachable",
+    "1 if the named inference backend answered its last health check, else 0.",
+    ["backend"],
+    registry=REGISTRY,
+)
+
 inference_active = Gauge(
     "localgate_inference_active",
     "Inference requests currently running on a backend.",

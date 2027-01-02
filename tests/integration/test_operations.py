@@ -610,3 +610,95 @@ async def test_metrics_disabled_does_not_check_the_backend(settings, tmp_path, m
         monkeypatch.setattr(app.state.backend, "health", must_not_run)
         resp = await client.get("/metrics")
     assert resp.status_code == 404
+
+
+async def test_metrics_exposes_backend_reachable_for_single_backend(client, app, monkeypatch):
+    async def reachable() -> bool:
+        return True
+
+    async def unreachable() -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.backend, "health", reachable)
+    resp = await client.get("/metrics")
+    assert resp.status_code == 200
+    assert 'localgate_backend_reachable{backend="fake"} 1.0' in resp.text
+    assert "localgate_backend_up 1.0" in resp.text
+
+    monkeypatch.setattr(app.state.backend, "health", unreachable)
+    resp = await client.get("/metrics")
+    assert resp.status_code == 200
+    assert 'localgate_backend_reachable{backend="fake"} 0.0' in resp.text
+    assert "localgate_backend_up 0.0" in resp.text
+
+
+async def test_metrics_reports_each_backend_in_pool_and_checks_concurrently(tmp_path, monkeypatch):
+    import json
+
+    from httpx import ASGITransport, AsyncClient
+
+    from localgate.config import Settings
+    from tests.conftest import TEST_ADMIN_KEY
+
+    pool_settings = Settings(
+        _env_file=None,
+        database_url="sqlite+aiosqlite:///:memory:",
+        backend_type="fake",
+        backend_url="",
+        admin_key=TEST_ADMIN_KEY,
+        log_level="WARNING",
+        backends=json.dumps(
+            [
+                {"name": "gpu-1", "type": "fake", "url": "http://gpu-1"},
+                {"name": "gpu-2", "type": "fake", "url": "http://gpu-2"},
+            ]
+        ),
+    )
+    app = create_app(pool_settings, database_config_path=tmp_path / "cfg.json")
+    async with (
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        gpu1, gpu2 = app.state.pool.members
+        arrived = 0
+        both_started = asyncio.Event()
+
+        async def wait_for_both() -> None:
+            nonlocal arrived
+            arrived += 1
+            if arrived == 2:
+                both_started.set()
+            await both_started.wait()
+
+        async def gpu1_up() -> bool:
+            await wait_for_both()
+            return True
+
+        async def gpu2_down() -> bool:
+            await wait_for_both()
+            return False
+
+        monkeypatch.setattr(gpu1.backend, "health", gpu1_up)
+        monkeypatch.setattr(gpu2.backend, "health", gpu2_down)
+
+        # Barrier only releases when both health checks run concurrently.
+        resp = await asyncio.wait_for(client.get("/metrics"), 2)
+        assert resp.status_code == 200
+        assert 'localgate_backend_reachable{backend="gpu-1"} 1.0' in resp.text
+        assert 'localgate_backend_reachable{backend="gpu-2"} 0.0' in resp.text
+        assert "localgate_backend_up 1.0" in resp.text
+
+        wait_for = asyncio.wait_for
+
+        async def hang() -> bool:
+            await asyncio.sleep(60)
+            return True
+
+        monkeypatch.setattr(gpu1.backend, "health", hang)
+        monkeypatch.setattr(gpu2.backend, "health", hang)
+        monkeypatch.setattr(asyncio, "wait_for", lambda check, timeout: wait_for(check, 0.05))
+        resp = await wait_for(client.get("/metrics"), 2)
+        assert resp.status_code == 200
+        assert 'localgate_backend_reachable{backend="gpu-1"} 0.0' in resp.text
+        assert 'localgate_backend_reachable{backend="gpu-2"} 0.0' in resp.text
+        assert "localgate_backend_up 0.0" in resp.text
