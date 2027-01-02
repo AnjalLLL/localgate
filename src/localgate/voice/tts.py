@@ -119,6 +119,11 @@ def _espeak_data_dir() -> Path | None:
     return short
 
 
+def _length_scale(speed: float) -> float | None:
+    """Piper's setting for ``speed``. None at normal speed keeps the voice's own."""
+    return None if speed == 1.0 else 1.0 / speed
+
+
 class PiperTTS:
     """Synthesizes WAV audio. Thread-safe; loaded voices are cached."""
 
@@ -164,7 +169,7 @@ class PiperTTS:
             buffer = io.BytesIO()
             with wave.open(buffer, "wb") as wav:
                 piper_voice.synthesize_wav(
-                    text, wav, syn_config=SynthesisConfig(length_scale=1.0 / speed)
+                    text, wav, syn_config=SynthesisConfig(length_scale=_length_scale(speed))
                 )
             return buffer.getvalue()
         if engine == "executable":
@@ -175,6 +180,7 @@ class PiperTTS:
         model = ensure_voice(name, self.directory, download=False)
         executable = _piper_executable()
         assert executable is not None
+        scale = _length_scale(speed)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "speech.wav"
             completed = subprocess.run(  # noqa: S603 — fixed argv, text on stdin
@@ -182,10 +188,9 @@ class PiperTTS:
                     executable,
                     "--model",
                     str(model),
-                    "--length_scale",
-                    str(1.0 / speed),
                     "--output_file",
                     str(out),
+                    *(["--length_scale", str(scale)] if scale is not None else []),
                 ],
                 input=text.encode("utf-8"),
                 capture_output=True,
