@@ -103,6 +103,14 @@ def test_bad_pool_backend_type_is_a_configuration_error(env, monkeypatch, args):
     start_server.assert_not_called()
 
 
+def test_bad_backend_type_in_an_interactive_session(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    monkeypatch.setattr("localgate.cli._interactive", lambda: True)
+    result = runner.invoke(app, ["code"])
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Unknown backend_type 'olama'" in result.stderr
+
+
 def test_bad_backend_type_does_not_block_diagnostics(env, monkeypatch):
     monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
     backends = runner.invoke(app, ["backends"])

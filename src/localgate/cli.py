@@ -1335,6 +1335,7 @@ def _interactive() -> bool:
 
 def _local_backend_up(settings: Settings) -> bool:
     """Whether this machine's model server (Ollama by default) answers."""
+    _check_backend_types(settings.backend_type)
 
     async def check() -> bool:
         backend = get_backend(settings.backend_type, settings.backend_url, timeout=3.0)
