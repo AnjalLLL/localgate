@@ -166,7 +166,10 @@ as `response.created` and `response.output_text.delta`. The last event is `respo
 
 Only text is supported so far. Any other field, such as `tools` or `previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
 an image, a file or a tool call in `input`. Fields that are `null`, `false` or empty count as not
-sent. Replies can't be fetched again later, so `"store": true` is refused too.
+sent. Default values that change nothing are accepted too: `"truncation": "disabled"`,
+`"tool_choice": "auto"` or `"none"`, `"parallel_tool_calls": true`, and `"service_tier": "auto"`.
+`metadata`, `user`, `prompt_cache_key`, and `safety_identifier` are ignored (with `metadata` echoed
+back in the response). Replies can't be fetched again later, so `"store": true` is refused too.
 
 ---
 
