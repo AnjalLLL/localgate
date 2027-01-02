@@ -204,3 +204,71 @@ async def test_conversation_list_pages_are_stable_and_key_scoped(
     assert empty.json() == []
     invalid = await client.get("/v1/conversations?offset=-1", headers=auth_headers)
     assert invalid.status_code == 422
+
+
+async def test_conversation_messages_offset_pages_oldest_first(
+    client, api_key, auth_headers, other_key, db_session
+):
+    from datetime import datetime, timedelta, timezone
+
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for i in range(5):
+        db_session.add(
+            ConversationMessage(
+                session_id="paged",
+                api_key_id=api_key[0],
+                role="user" if i % 2 == 0 else "assistant",
+                content=f"msg-{i}",
+                created_at=base + timedelta(seconds=i),
+            )
+        )
+    await db_session.commit()
+
+    p1 = await client.get("/v1/conversations/paged?limit=2", headers=auth_headers)
+    p2 = await client.get("/v1/conversations/paged?limit=2&offset=2", headers=auth_headers)
+    p3 = await client.get("/v1/conversations/paged?limit=2&offset=4", headers=auth_headers)
+    past = await client.get("/v1/conversations/paged?limit=2&offset=10", headers=auth_headers)
+    assert p1.status_code == p2.status_code == p3.status_code == past.status_code == 200
+    assert [m["content"] for m in p1.json()["messages"]] == ["msg-3", "msg-4"]
+    assert [m["content"] for m in p2.json()["messages"]] == ["msg-1", "msg-2"]
+    assert [m["content"] for m in p3.json()["messages"]] == ["msg-0"]
+    assert past.json()["messages"] == []
+
+    missing = await client.get("/v1/conversations/nope?offset=2", headers=auth_headers)
+    foreign = await client.get("/v1/conversations/paged?offset=2", headers=other_key[1])
+    invalid = await client.get("/v1/conversations/paged?offset=-1", headers=auth_headers)
+    assert missing.status_code == 404
+    assert foreign.status_code == 404
+    assert invalid.status_code == 422
+
+
+async def test_conversation_messages_offset_is_stable_on_tied_timestamps(
+    client, api_key, auth_headers, db_session
+):
+    from datetime import datetime, timezone
+
+    timestamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for i in range(5):
+        db_session.add(
+            ConversationMessage(
+                id=f"id-{i}",
+                session_id="tied",
+                api_key_id=api_key[0],
+                role="user",
+                content=f"m-{i}",
+                created_at=timestamp,
+            )
+        )
+    await db_session.commit()
+
+    seen: list[str] = []
+    for offset in (0, 2, 4):
+        resp = await client.get(
+            f"/v1/conversations/tied?limit=2&offset={offset}", headers=auth_headers
+        )
+        assert resp.status_code == 200
+        seen.extend(m["content"] for m in resp.json()["messages"])
+
+    assert len(seen) == 5
+    assert set(seen) == {f"m-{i}" for i in range(5)}
+    assert seen == ["m-3", "m-4", "m-1", "m-2", "m-0"]

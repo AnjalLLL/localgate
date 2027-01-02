@@ -433,8 +433,11 @@ activity times are ordered by session ID.
 ## `GET /v1/conversations/{session_id}`
 
 The newest 200 messages in the session by default, plus its rolling summary and
-memory-chunk count. Use `?limit=` to request 1 to 1000 messages. The messages in
-the response are ordered oldest first.
+memory-chunk count. Use `?limit=` to request 1 to 1000 messages and `?offset=` (a
+nonnegative integer, default 0) to skip the newest `offset` messages and read older
+pages. The messages in each response are ordered oldest first, with message ID
+breaking timestamp ties so pages never repeat or skip entries. An offset past the
+last message returns an empty `messages` list.
 
 ```json
 {

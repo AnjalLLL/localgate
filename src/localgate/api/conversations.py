@@ -41,6 +41,7 @@ async def list_conversations(
 async def get_conversation(
     session_id: str,
     limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
     api_key: APIKey = Depends(require_api_key),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
@@ -52,9 +53,9 @@ async def get_conversation(
     that was never created look exactly the same.
     """
     convo_repo = ConversationRepository(session)
-    owned = await convo_repo.recent(session_id, api_key.id, limit=limit)
+    owned = await convo_repo.recent(session_id, api_key.id, limit=limit, offset=offset)
 
-    if not owned:
+    if not owned and (offset == 0 or not await convo_repo.exists(session_id, api_key.id)):
         raise SessionNotFound(f"No conversation {session_id!r} for this API key.")
 
     summary = await SummaryRepository(session).latest(session_id, api_key.id)
