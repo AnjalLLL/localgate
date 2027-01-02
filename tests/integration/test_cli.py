@@ -165,6 +165,22 @@ def test_keys_revoke(env):
     assert after[0]["revoked"] is True
 
 
+def test_revoking_a_key_twice_is_audited_once(env):
+    import json
+
+    assert runner.invoke(app, ["keys", "create", "--name", "doomed"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+
+    events = json.loads(runner.invoke(app, ["audit", "--json"]).stdout)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "key.revoked", key_id),
+        ("cli", "key.created", key_id),
+    ]
+
+
 def test_revoking_an_unknown_key_fails_loudly(env):
     runner.invoke(app, ["db", "upgrade"])
 
