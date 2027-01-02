@@ -25,6 +25,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
 - `POST /v1/completions` refuses `best_of` above 1, `logprobs` and `suffix` with a 400 instead of
   ignoring them.
+- An empty `LOCALGATE_MODEL_ALIASES=` in the environment or `.env` now means no aliases instead of
+  failing at startup, and non-JSON values report `LOCALGATE_MODEL_ALIASES` with an example
+  (`{"fast": "phi4-mini"}`).
 
 ## [1.7.0] — 2027-01-02
 
