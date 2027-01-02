@@ -156,6 +156,33 @@ Alerts worth having: `localgate_backend_up == 0`, a rising
 `rate(localgate_backend_errors_total[5m])`, and p99 of `request_duration_seconds` against
 whatever your users will tolerate.
 
+### Grafana dashboard
+
+1. Configure Prometheus to scrape `/metrics` and check that the target is up. For
+   example, when Prometheus and localgate run on the same host outside Docker:
+
+   ```yaml
+   scrape_configs:
+     - job_name: localgate
+       scrape_interval: 5s
+       static_configs:
+         - targets: ["127.0.0.1:8000"]
+   ```
+
+   In Docker, use an address reachable from the Prometheus container, such as
+   the localgate service name on a shared network. The scraper must be on a
+   trusted network (`LOCALGATE_ADMIN_ALLOWED_NETWORKS`). Keep `/metrics` private.
+2. Add Prometheus as a Grafana data source. Match its scrape interval to the
+   Prometheus job so Grafana can calculate `$__rate_interval`.
+3. Under **Dashboards → New → Import dashboard**, upload
+   [grafana-dashboard.json](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json). Select your
+   Prometheus data source in the dashboard's **Data source** dropdown.
+
+Request panels exclude `/metrics`. **Backend health** reflects the last
+`GET /health` check for each instance and starts at 0 until checked. The
+**Backend** filter applies only to metrics with a `backend` label. Percentages
+are unavailable when there are no requests or cache lookups in the rate window.
+
 ## Logging
 
 `LOCALGATE_LOG_FORMAT=json` emits one JSON object per line, each carrying a `request_id`.

@@ -174,3 +174,33 @@ async def test_memory_still_being_written_does_not_bring_it_back(
     await last_turn
 
     assert await _rows(db_session, api_key[0], "busy") == [0, 0, 0]
+
+
+async def test_conversation_list_pages_are_stable_and_key_scoped(
+    client, api_key, auth_headers, other_key, db_session
+):
+    from datetime import datetime, timezone
+
+    timestamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for key, names in [(api_key[0], ["c", "a", "b"]), (other_key[0], ["foreign"])]:
+        for name in names:
+            db_session.add(
+                ConversationMessage(
+                    session_id=name,
+                    api_key_id=key,
+                    role="user",
+                    content="hello",
+                    created_at=timestamp,
+                )
+            )
+    await db_session.commit()
+
+    first = await client.get("/v1/conversations?limit=2", headers=auth_headers)
+    second = await client.get("/v1/conversations?limit=2&offset=2", headers=auth_headers)
+    assert first.status_code == second.status_code == 200
+    assert [row["session_id"] for row in first.json()] == ["a", "b"]
+    assert [row["session_id"] for row in second.json()] == ["c"]
+    empty = await client.get("/v1/conversations?offset=3", headers=auth_headers)
+    assert empty.json() == []
+    invalid = await client.get("/v1/conversations?offset=-1", headers=auth_headers)
+    assert invalid.status_code == 422

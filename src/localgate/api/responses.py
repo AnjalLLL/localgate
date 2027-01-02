@@ -54,6 +54,7 @@ async def create_response(
         messages=_as_chat(body),
         max_tokens=body.max_output_tokens,
         temperature=body.temperature,
+        top_p=body.top_p,
         **streaming,
     )
     answer = await chat_completions(chat, request, api_key, session, x_session_id)
@@ -84,6 +85,8 @@ def _refuse_unsupported_fields(body: ResponsesRequest) -> None:
     for name, value in (body.model_extra or {}).items():
         # Clients send these for "not used". A 0 is a value, although 0 == False.
         if value is None or value is False or value in ("", [], {}):
+            continue
+        if name == "text" and value == {"format": {"type": "text"}}:
             continue
         raise _unsupported(f"`{name}`")
 
@@ -144,7 +147,7 @@ def _new_response(body: ResponsesRequest, model: str) -> dict[str, Any]:
         "temperature": body.temperature,
         "tool_choice": "auto",
         "tools": [],
-        "top_p": None,
+        "top_p": body.top_p,
         "usage": None,
     }
 

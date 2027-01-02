@@ -104,6 +104,8 @@ async def test_key_rename_rejects_null_empty_and_overlong_names(client, admin_he
 async def test_key_create_rejects_name_of_only_spaces_and_keeps_inner_spaces(client, admin_headers):
     bad = await client.post("/admin/keys", headers=admin_headers, json={"name": "   "})
     assert bad.status_code == 422
+    assert bad.json()["error"]["message"] == "name: name must contain more than spaces"
+    assert bad.json()["error"]["code"] == "validation_failed"
 
     good = await client.post("/admin/keys", headers=admin_headers, json={"name": "my app"})
     assert good.status_code == 201

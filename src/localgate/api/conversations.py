@@ -27,11 +27,14 @@ class SessionNotFound(LocalgateError):
 @router.get("/v1/conversations")
 async def list_conversations(
     limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     api_key: APIKey = Depends(require_api_key),
     session: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     """The calling key's sessions, most recently active first."""
-    return await ConversationRepository(session).list_sessions(api_key.id, limit=limit)
+    return await ConversationRepository(session).list_sessions(
+        api_key.id, limit=limit, offset=offset
+    )
 
 
 @router.get("/v1/conversations/{session_id}")

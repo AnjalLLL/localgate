@@ -121,6 +121,8 @@ the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from ano
 decode to the wrong text without an error, so send plain text if your client uses one.
 
 An empty list gives a 400, and so does `"stream": true` with more than one prompt.
+`n` greater than 1 and `echo: true` return 400 with `unsupported_parameter`;
+`n: 1` and `echo: false` are accepted.
 
 ---
 
@@ -144,6 +146,8 @@ curl http://localhost:8000/v1/responses \
 | `instructions` | Sent as the first system message |
 | `max_output_tokens` | The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
+| `top_p` | Greater than `0`, up to `1`, as for chat |
+| `text` | Plain text format only: `{"format":{"type":"text"}}` |
 | `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `response` object. Its text is in `output[0].content[0].text`, which the OpenAI SDK
@@ -236,6 +240,95 @@ them, such as `nomic-embed-text` v1.5; Ollama may also shorten those of other mo
 
 ---
 
+## `POST /v1/audio/speech`
+
+Synthesizes speech locally with Piper. Needs `pip install 'localgate[voice]'` (or a `piper`
+executable on `PATH` with voice files in `LOCALGATE_VOICE_DIR`) and `LOCALGATE_VOICE_ENABLED=true`
+(the default; see [Voice configuration](configuration.md#voice)). Without it, the route returns
+`501` (`voice_not_installed` or `voice_disabled`). Everything runs locally and audio is never
+stored.
+
+```bash
+curl http://localhost:8000/v1/audio/speech \
+  -H "Authorization: Bearer lg_..." \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Hello from localgate.", "voice": "en_US-lessac-medium"}' \
+  --output hello.wav
+```
+
+| Field | Notes |
+|---|---|
+| `input` | Required. 1 to 5,000 characters |
+| `voice` | Optional Piper voice name (for example `en_US-lessac-medium`). OpenAI voice names without a hyphen (such as `alloy`) fall back to `LOCALGATE_VOICE_TTS_VOICE` |
+| `model` | Optional. Accepted for OpenAI SDK compatibility |
+| `response_format` | Optional. Only `wav` is supported; any other value returns `400` (`unsupported_format`) |
+
+Returns `audio/wav` bytes with `Cache-Control: no-store`. If the requested voice is not installed
+and `LOCALGATE_VOICE_AUTO_DOWNLOAD=true`, Piper downloads it on first use.
+
+## `POST /v1/audio/transcriptions`
+
+Transcribes audio locally with faster-whisper. Needs `pip install 'localgate[voice]'` (which
+includes `faster-whisper`, PyAV, and `python-multipart` for multipart uploads) and
+`LOCALGATE_VOICE_ENABLED=true`. Returns `501` if speech recognition is not installed or voice is
+disabled. Audio is decoded with PyAV (WAV, MP3, WebM/Opus, MP4/AAC, and other common formats) and
+is never stored.
+
+Send either a `multipart/form-data` upload or raw audio bytes as the request body (at most 25 MB;
+larger uploads return `400` with `file_too_large`).
+
+```bash
+curl http://localhost:8000/v1/audio/transcriptions \
+  -H "Authorization: Bearer lg_..." \
+  -F "file=@hello.wav" \
+  -F "language=en"
+```
+
+| Field / query parameter | Notes |
+|---|---|
+| `file` | Required in multipart uploads (omit when sending raw audio bytes in the body) |
+| `language` | Optional ISO language code (multipart field, or `?language=` with a raw body) |
+| `response_format` | Optional: `json` (default) or `text` (multipart field, or `?response_format=` with a raw body). Any other value returns `400` (`unsupported_format`) |
+
+By default returns JSON:
+
+```json
+{
+  "text": "Hello from localgate.",
+  "language": "en",
+  "duration": 1.84
+}
+```
+
+With `response_format=text`, returns the transcript as `text/plain`.
+
+## `GET /v1/audio/voices`
+
+Reports the server's voice configuration, whether TTS and STT are available, and which Piper voices
+are already installed locally. Requires a client API key (`Authorization: Bearer`) and takes no
+parameters.
+
+```bash
+curl http://localhost:8000/v1/audio/voices \
+  -H "Authorization: Bearer lg_..."
+```
+
+```json
+{
+  "enabled": true,
+  "tts_engine": "python",
+  "stt_available": true,
+  "default_voice": "en_US-lessac-medium",
+  "installed": ["en_US-lessac-medium"],
+  "stt_model": "base"
+}
+```
+
+`tts_engine` is `"python"` (the `piper-tts` package), `"executable"` (a `piper` binary on `PATH`),
+or `null` when neither is available.
+
+---
+
 ## `GET /v1/models`
 
 Lists the backend's models **plus any configured aliases**, so a caller passing
@@ -290,7 +383,9 @@ An invalid or revoked key returns the usual `401` error (`authentication_error`)
 ## `GET /v1/conversations`
 
 The calling key's sessions, most recently active first. Returns up to 50 sessions by
-default. Set `?limit=` to a value from 1 to 500 to change the number of sessions.
+default. Set `?limit=` to a value from 1 to 500 to change the number of sessions;
+use `?offset=` (a nonnegative integer, default 0) to skip earlier sessions. Tied
+activity times are ordered by session ID.
 
 ## `GET /v1/conversations/{session_id}`
 

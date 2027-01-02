@@ -108,6 +108,8 @@ class CompletionRequest(BaseModel):
     stream: bool = False
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    n: int | None = Field(default=None, ge=1)
+    echo: bool | None = None
 
     def prompts(self) -> list[str]:
         """The prompts to complete, each on its own. Token ids are decoded, because a
@@ -128,6 +130,7 @@ class ResponsesRequest(BaseModel):
     stream: bool | None = None
     max_output_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class MessagesRequest(BaseModel):

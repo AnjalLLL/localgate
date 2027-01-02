@@ -24,6 +24,10 @@ class InferenceBackend(ABC):
     #: True, so a backend written before it existed keeps working.
     accepts_dimensions: bool = False
 
+    def validate_chat_request(self, request: dict[str, Any]) -> None:
+        """Reject unsupported inputs before the gateway commits response headers."""
+        return None
+
     @abstractmethod
     async def chat(self, request: dict[str, Any]) -> dict[str, Any]:
         """Non-streaming chat completion. Returns an OpenAI-shaped response body."""
