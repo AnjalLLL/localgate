@@ -19,6 +19,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `POST /admin/share/qr` answers `400` with the code `text_too_long` when a text does not fit in a
+  QR code, for example 1500 Japanese characters. It was a `500` error.
 - `localgate init --dry-run` no longer creates the config and data folders, and says whether the
   admin key would be kept or written.
 - `localgate serve --workers` and `localgate code --max-turns` now reject values below 1
