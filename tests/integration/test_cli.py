@@ -62,6 +62,59 @@ def test_backends_lists_the_installed_adapters(env):
     assert "vllm" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["health"],
+        ["serve", "--local"],
+        ["serve", "--local", "--reload"],
+        ["serve", "--local", "--workers", "2"],
+        ["code", "hello", "--local"],
+        ["bench", "agent"],
+    ],
+)
+def test_bad_backend_type_is_a_configuration_error(env, monkeypatch, args):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    start_server = mock.Mock()
+    monkeypatch.setattr("uvicorn.run", start_server)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Configuration error" in result.stderr
+    assert "'olama'" in result.stderr
+    assert "ollama" in result.stderr
+    assert "Traceback" not in result.output
+    start_server.assert_not_called()
+
+
+@pytest.mark.parametrize("args", [["health"], ["serve", "--local", "--reload"]])
+def test_bad_pool_backend_type_is_a_configuration_error(env, monkeypatch, args):
+    monkeypatch.setenv(
+        "LOCALGATE_BACKENDS",
+        json.dumps([{"name": "typo", "type": "olama", "url": "http://localhost:11434"}]),
+    )
+    start_server = mock.Mock()
+    monkeypatch.setattr("uvicorn.run", start_server)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert "Configuration error" in result.stderr
+    assert "'olama'" in result.stderr
+    assert "ollama" in result.stderr
+    assert "Traceback" not in result.output
+    start_server.assert_not_called()
+
+
+def test_bad_backend_type_does_not_block_diagnostics(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    backends = runner.invoke(app, ["backends"])
+    assert backends.exit_code == 0
+    assert "ollama" in backends.stdout
+    doctor = runner.invoke(app, ["doctor"])
+    assert "olama" in doctor.stdout
+    assert "database" in doctor.stdout
+    assert "Configuration error" not in doctor.output
+    assert "Traceback" not in doctor.output
+
+
 def test_db_upgrade_then_current(env):
     upgrade = runner.invoke(app, ["db", "upgrade"])
     assert upgrade.exit_code == 0
