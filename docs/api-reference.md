@@ -197,13 +197,18 @@ print(message.content[0].text)
 | `max_tokens` | Optional here. The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
 | `top_p` | Above `0`, up to `1` |
+| `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `message` object. `stop_reason` is `max_tokens` if the token limit cut the text off,
 otherwise `end_turn`. `usage` has `input_tokens` and `output_tokens`; the two counts for Anthropic's
 prompt cache are always `0`.
 
-Only text in one piece is supported so far. Any other field, such as `stream`, `tools` or
-`stop_sequences`, gives a 400 that names it, and so does an image or a tool call in `messages`. Fields
+With `"stream": true` the reply arrives as Server-Sent Events with the names and the order of
+Anthropic's API, from `message_start` to `message_stop`. The `input_tokens` in `message_start` are
+localgate's own count; `message_delta`, near the end, has the backend's. When the backend fails
+midway, the last event is `error`, and there is no `message_stop`.
+
+Only text is supported so far. Any other field, such as `tools` or `stop_sequences`, gives a 400 that names it, and so does an image or a tool call in `messages`. Fields
 that are `null`, `false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and
 `cache_control` are ignored.
 

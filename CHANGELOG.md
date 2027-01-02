@@ -8,7 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- `POST /v1/completions` returns `unsupported_parameter` for `best_of` above 1, numeric `logprobs`, and non-empty `suffix`.
+- Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
 
 ## [1.7.0] — 2027-01-02
 
@@ -19,7 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   keys whose conversations aren't stored. If Redis is down, the cache is skipped.
 - `POST /v1/responses` now supports `"stream": true`, with the events of OpenAI's Responses API.
 - `POST /v1/messages`, a first version of Anthropic's Messages API for text: `messages`, `system`,
-  `max_tokens`, `temperature` and `top_p`. Streaming, tools and anything else give a 400 that names it.
+  `max_tokens`, `temperature`, `top_p` and `stream`. Tools and anything else give a 400 that names it.
 - Client routes also accept the API key in the `x-api-key` header.
 - Images in chat messages reach vision models on Ollama. They must be sent as base64 (`data:` URLs);
   a web address gives a 400, because localgate doesn't download it.

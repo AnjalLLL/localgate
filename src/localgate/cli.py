@@ -46,7 +46,7 @@ from localgate.core.key_policy import NETWORK_ACCESS, QUOTA_PERIODS, as_utc, is_
 from localgate.core.netinfo import is_loopback_host, share_urls
 from localgate.core.passwords import password_problem
 from localgate.db.engine import current_revision, init_models, make_engine, make_session_factory
-from localgate.db.repositories.keys import APIKeyRepository
+from localgate.db.repositories.keys import APIKeyRepository, RevokeOutcome
 from localgate.db.repositories.usage import UsageRepository
 from localgate.db.repositories.users import UserRepository, normalize_email
 
@@ -2158,14 +2158,16 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
     """Revoke a key. Its usage history is kept."""
     settings = _settings()
 
-    async def revoke(session: Any) -> bool:
+    async def revoke(session: Any) -> RevokeOutcome:
         return await APIKeyRepository(session).revoke(key_id)
 
-    if not _run(_with_session(settings, revoke)):
+    outcome = _run(_with_session(settings, revoke))
+    if outcome == "not_found":
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
-    _audit_cli(settings, "key.revoked", key_id)
+    if outcome == "revoked":
+        _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 

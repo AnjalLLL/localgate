@@ -28,6 +28,18 @@ async def test_key_lifecycle_is_audited(client):
     assert all(e["actor"] == "admin-key" and e["target"] == created["id"] for e in events)
 
 
+async def test_revoking_a_key_twice_is_audited_once(client):
+    created = (await client.post("/admin/keys", headers=ADMIN, json={"name": "phone"})).json()
+    first = await client.delete(f"/admin/keys/{created['id']}", headers=ADMIN)
+    second = await client.delete(f"/admin/keys/{created['id']}", headers=ADMIN)
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert [action for _, action in await _actions(client)] == ["key.revoked", "key.created"]
+
+    missing = await client.delete("/admin/keys/no-such-key", headers=ADMIN)
+    assert missing.status_code == 404
+    assert [action for _, action in await _actions(client)] == ["key.revoked", "key.created"]
+
+
 async def test_sign_ins_record_the_account_and_failures(client, app):
     async with app.state.session_factory() as session:
         await UserRepository(session).create("ana@example.com", "correct horse")
