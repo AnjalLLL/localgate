@@ -11,16 +11,26 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`, default `1.0`), mapped to
   Piper's `length_scale` (`1 / speed`) in both the Python and executable paths. Values
   outside the range return `422`.
+- `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
+- `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
+- `POST /v1/responses` accepts no-op defaults (`"truncation": "disabled"`, `"tool_choice": "auto"` / `"none"`, `"parallel_tool_calls": true`, `"service_tier": "auto"`) and ignores `metadata`, `user`, `prompt_cache_key`, and `safety_identifier`, echoing `metadata` back in the response.
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 
 ### Fixed
 
+- An uninstalled backend type now produces a readable configuration error and exit code 2
+  in `health`, `serve`, `code`, and `bench agent`, including the configured backend pool.
+- `localgate bench agent --json` rejects a missing output directory before running any tasks.
+  `localgate voice say --out` reports file errors without a traceback.
 - Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
 - `/metrics` checks the backend itself, so `localgate_backend_up` is right after a restart and when
   a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
 - `POST /v1/completions` refuses `best_of` above 1, `logprobs` and `suffix` with a 400 instead of
   ignoring them.
+- An empty `LOCALGATE_MODEL_ALIASES=` in the environment or `.env` now means no aliases instead of
+  failing at startup, and non-JSON values report `LOCALGATE_MODEL_ALIASES` with an example
+  (`{"fast": "phi4-mini"}`).
 
 ## [1.7.0] — 2027-01-02
 
