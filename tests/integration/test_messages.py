@@ -74,6 +74,8 @@ async def test_the_request_reaches_the_backend_as_a_chat(app, client, headers):
         max_tokens=50,
         temperature=0.5,
         top_p=0.9,
+        top_k=40,
+        stop_sequences=["END", "STOP"],
         metadata={"user_id": "u1"},
     )
 
@@ -85,8 +87,26 @@ async def test_the_request_reaches_the_backend_as_a_chat(app, client, headers):
         {"role": "assistant", "content": "Echo: Hello"},
         {"role": "user", "content": "And\n\nnow?"},
     ]
-    assert (call["max_tokens"], call["temperature"], call["top_p"]) == (50, 0.5, 0.9)
+    assert (
+        call["max_tokens"],
+        call["temperature"],
+        call["top_p"],
+        call["top_k"],
+        call["stop"],
+    ) == (
+        50,
+        0.5,
+        0.9,
+        40,
+        ["END", "STOP"],
+    )
     assert "metadata" not in call
+    assert "stop_sequences" not in call
+
+    # Requests without them stay unchanged.
+    assert (await _create(client, headers)).status_code == 200
+    plain = app.state.backend.calls[-1]
+    assert "top_k" not in plain and "stop" not in plain
 
 
 @pytest.mark.parametrize(
@@ -109,9 +129,7 @@ async def test_a_cut_off_reply_says_so(app, client, headers, finish_reason, stop
     ("sent", "named"),
     [
         ({"tools": [{"name": "add", "input_schema": {"type": "object"}}]}, "`tools`"),
-        ({"stop_sequences": ["END"]}, "`stop_sequences`"),
         ({"thinking": {"type": "enabled", "budget_tokens": 1024}}, "`thinking`"),
-        ({"top_k": 0}, "`top_k`"),
         ({"messages": [{"role": "user", "content": [{"type": "image", "source": {}}]}]}, "'image'"),
         ({"system": [{"type": "document"}]}, "`system[0]`"),
     ],
@@ -126,11 +144,13 @@ async def test_what_is_not_supported_is_refused_by_name(app, client, headers, se
     assert app.state.backend.calls == []
 
 
-async def test_empty_values_count_as_not_sent(client, headers):
-    unused = {"stream": False, "tools": [], "stop_sequences": None, "system": ""}
+async def test_empty_values_count_as_not_sent(app, client, headers):
+    unused = {"stream": False, "tools": [], "stop_sequences": [], "top_k": None, "system": ""}
     resp = await _create(client, headers, thinking={"type": "disabled"}, **unused)
 
     assert resp.status_code == 200, resp.text
+    call = app.state.backend.calls[-1]
+    assert "stop" not in call and "top_k" not in call
 
 
 @pytest.mark.parametrize(
@@ -153,7 +173,16 @@ async def test_a_malformed_message_is_a_400(client, headers, bad):
     assert "`messages[0]" in message
 
 
-@pytest.mark.parametrize("body", [{}, {"messages": []}, {**HELLO, "max_tokens": 0}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"messages": []},
+        {**HELLO, "max_tokens": 0},
+        {**HELLO, "top_k": 0},
+        {**HELLO, "top_k": -1},
+    ],
+)
 async def test_a_body_that_fails_validation_has_anthropics_error(client, headers, body):
     resp = await client.post("/v1/messages", headers=headers, json=body)
 
@@ -330,6 +359,22 @@ async def test_a_backend_error_midway_is_the_last_event(app, client, headers, ch
     assert events[-1]["error"]["type"] == "api_error"
     assert ("ReadError" if error else "out of memory") in events[-1]["error"]["message"]
     assert app.state.scheduler.active == 0
+
+
+async def test_a_stream_forwards_top_k_and_stop_sequences(app, client, headers):
+    seen: list[dict] = []
+
+    async def chat_stream(req):
+        seen.append(req)
+        for chunk in WORDS:
+            yield chunk
+
+    app.state.backend.chat_stream = chat_stream
+    events = await _events(client, headers, top_k=25, stop_sequences=["###"])
+
+    assert events[-1]["type"] == "message_stop"
+    assert (seen[-1]["top_k"], seen[-1]["stop"]) == (25, ["###"])
+    assert "stop_sequences" not in seen[-1]
 
 
 async def test_a_stream_counts_towards_the_keys_quota(client, admin_headers):

@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   outside the range return `422`.
 - `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
+- `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 
 ### Fixed
