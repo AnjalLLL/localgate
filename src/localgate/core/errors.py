@@ -198,7 +198,7 @@ def install_exception_handlers(app: FastAPI) -> None:
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0] if exc.errors() else {}
         location = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
-        message = first.get("msg", "Invalid request")
+        message = first.get("msg", "Invalid request").removeprefix("Value error, ")
         return JSONResponse(
             status_code=422,  # starlette is mid-rename between ..._ENTITY and ..._CONTENT
             content=_error_body_for(
