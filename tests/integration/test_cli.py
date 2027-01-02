@@ -931,3 +931,28 @@ def test_audit_rejects_non_positive_limit(env, limit):
     result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
     assert result.exit_code == 2, result.output
     assert "--limit" in unstyle(result.output + result.stderr)
+
+
+def test_health_json_reports_backends_and_database(env):
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["backends"]
+    assert all("name" in b and isinstance(b["reachable"], bool) for b in payload["backends"])
+    assert payload["database"]["connected"] is True
+    assert payload["database"]["dialect"].startswith("sqlite")
+    assert "✓" not in result.stdout
+
+
+def test_health_json_keeps_nonzero_exit_on_unreachable_backend(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "ollama")
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://127.0.0.1:1")
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert all(b["reachable"] is False for b in payload["backends"])
+    assert "unreachable" not in result.stdout

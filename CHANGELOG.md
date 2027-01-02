@@ -25,6 +25,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - A [Grafana dashboard](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json)
   for the Prometheus metrics.
 
+### Added
+- `localgate whoami --json` and `localgate health --json` emit machine-readable output (gateway URL plus `/v1/usage` payload without the API key; per-backend reachability and database state), with exit codes and plain-text output unchanged (#244).
+
 ### Fixed
 
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.
