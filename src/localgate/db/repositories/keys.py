@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from localgate.core import key_vault
 from localgate.core.auth import generate_key, hash_key, key_prefix
 from localgate.db.models import APIKey
+
+#: What a revoke attempt did: only "revoked" is a real change worth auditing.
+RevokeOutcome = Literal["revoked", "already_revoked", "not_found"]
 
 
 class APIKeyRepository:
@@ -99,19 +102,30 @@ class APIKeyRepository:
         await self.session.commit()
         return bool(result.rowcount)
 
-    async def revoke(self, key_id: str) -> bool:
-        """Revoke a key. Returns whether a key with that id existed."""
+    async def revoke(self, key_id: str) -> RevokeOutcome:
+        """Revoke a key, reporting whether this call changed anything.
+
+        The UPDATE only matches a key that is not revoked yet, so revoking an
+        already-revoked key is a no-op the caller can tell apart from a real
+        revocation (and from an unknown id) — only the real change belongs in
+        the audit log. `is_not(True)` rather than `is_(False)` so a legacy row
+        with a NULL `revoked` still counts as active here.
+        """
         # An UPDATE always returns a CursorResult, but `Session.execute` is typed as
         # returning the general Result, which has no rowcount. The cast is what lets
-        # "did this key exist?" be answered without a second SELECT.
+        # "did this call revoke it?" be answered without a second SELECT.
         result = cast(
             CursorResult[Any],
             await self.session.execute(
-                update(APIKey).where(APIKey.id == key_id).values(revoked=True)
+                update(APIKey)
+                .where(APIKey.id == key_id, APIKey.revoked.is_not(True))
+                .values(revoked=True)
             ),
         )
         await self.session.commit()
-        return bool(result.rowcount)
+        if result.rowcount:
+            return "revoked"
+        return "already_revoked" if await self.get(key_id) is not None else "not_found"
 
     async def touch_last_used(self, key_id: str) -> None:
         await self.session.execute(
