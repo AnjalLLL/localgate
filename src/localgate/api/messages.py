@@ -47,16 +47,19 @@ async def create_message(
 ) -> Any:
     _refuse_unsupported_fields(body)
     # The last events carry the counts, so the chat route has to pass them on.
-    streaming: dict[str, Any] = (
+    extras: dict[str, Any] = (
         {"stream": True, "stream_options": {"include_usage": True}} if body.stream else {}
     )
+    if body.top_k is not None:
+        extras["top_k"] = body.top_k
     chat = ChatCompletionRequest(
         model=body.model,
         messages=_as_chat(body),
         max_tokens=body.max_tokens,
         temperature=body.temperature,
         top_p=body.top_p,
-        **streaming,
+        stop=body.stop_sequences or None,
+        **extras,
     )
     answer = await chat_completions(chat, request, api_key, session, x_session_id)
     message = _new_message(chat, request.app.state.settings.resolve_model(body.model))

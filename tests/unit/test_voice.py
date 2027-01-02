@@ -4,7 +4,10 @@ the REPL commands, and — when a Piper voice is installed — a real round trip
 import io
 import math
 import struct
+import sys
 import wave
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -76,3 +79,52 @@ def test_tts_without_any_piper_says_how_to_install(tmp_path, monkeypatch):
     monkeypatch.setattr(tts, "engine_name", lambda: None)
     with pytest.raises(VoiceUnavailable, match="localgate\\[voice\\]"):
         PiperTTS(tmp_path).synthesize_sync("hello")
+
+
+#: Piper's length scale is the speed upside down. Normal speed leaves it to the voice.
+SPEEDS = pytest.mark.parametrize(("speed", "scale"), [(1.0, None), (2.0, 0.5), (0.25, 4.0)])
+
+
+@SPEEDS
+def test_speed_reaches_the_piper_package(tmp_path, monkeypatch, speed, scale):
+    from localgate.voice import tts  # noqa: PLC0415
+
+    seen = []
+
+    class FakeVoice:
+        def synthesize_wav(self, text, wav, syn_config):
+            seen.append(syn_config.length_scale)
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+
+    monkeypatch.setitem(sys.modules, "piper", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules, "piper.config", SimpleNamespace(SynthesisConfig=SimpleNamespace)
+    )
+    monkeypatch.setattr(tts, "engine_name", lambda: "python")
+    monkeypatch.setattr(PiperTTS, "_load", lambda self, name: FakeVoice())
+    assert PiperTTS(tmp_path).synthesize_sync("hello", speed=speed).startswith(b"RIFF")
+    assert seen == [scale]
+
+
+@SPEEDS
+def test_speed_reaches_the_piper_program(tmp_path, monkeypatch, speed, scale):
+    from localgate.voice import tts  # noqa: PLC0415
+
+    seen = []
+
+    def fake_run(argv, **_kwargs):
+        seen.extend(argv)
+        Path(argv[argv.index("--output_file") + 1]).write_bytes(b"RIFF")
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(tts, "engine_name", lambda: "executable")
+    monkeypatch.setattr(tts, "_piper_executable", lambda: "piper")
+    monkeypatch.setattr(tts, "ensure_voice", lambda *_args, **_kwargs: tmp_path / "voice.onnx")
+    monkeypatch.setattr(tts.subprocess, "run", fake_run)
+    assert PiperTTS(tmp_path).synthesize_sync("hello", speed=speed) == b"RIFF"
+    if scale is None:
+        assert "--length_scale" not in seen
+    else:
+        assert seen[seen.index("--length_scale") + 1] == str(scale)

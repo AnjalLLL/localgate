@@ -122,6 +122,20 @@ def _settings() -> Settings:
         raise typer.Exit(code=2) from exc
 
 
+def _check_backend_types(*backend_types: str) -> None:
+    """Fail before starting a command that needs an unregistered backend."""
+    installed = available_backends()
+    for backend_type in backend_types:
+        if backend_type not in installed:
+            typer.secho(
+                f"Configuration error:\nUnknown backend_type {backend_type!r}. "
+                f"Available: {', '.join(installed) or '(none)'}",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=2)
+
+
 # --------------------------------------------------------------------- admin key
 
 _ADMIN_KEY_VAR = "LOCALGATE_ADMIN_KEY"
@@ -257,6 +271,8 @@ def serve(
         raise typer.Exit(code=2)
     new_admin_key = _ensure_admin_key()
     settings = _settings()
+    # Validate in the parent even when reload/workers create the app in a child.
+    _check_backend_types(settings.backend_type, *(spec.type for spec in settings.backends))
     # Sharing is the point of a gateway, so it's the default — unless the address
     # was chosen explicitly (--host, LOCALGATE_HOST) or --local asks for this machine only.
     sharing = share if share is not None else "host" not in settings.model_fields_set
@@ -408,6 +424,7 @@ def health(
     exit_code = 0
 
     if settings.backends:
+        _check_backend_types(*(spec.type for spec in settings.backends))
         targets = [
             (
                 f"{spec.name} ({spec.type} at {spec.url})"
@@ -423,6 +440,7 @@ def health(
             for spec in settings.backends
         ]
     else:
+        _check_backend_types(settings.backend_type)
         targets = [
             (
                 settings.backend_label,
@@ -1318,6 +1336,7 @@ def _interactive() -> bool:
 
 def _local_backend_up(settings: Settings) -> bool:
     """Whether this machine's model server (Ollama by default) answers."""
+    _check_backend_types(settings.backend_type)
 
     async def check() -> bool:
         backend = get_backend(settings.backend_type, settings.backend_url, timeout=3.0)
@@ -1618,6 +1637,7 @@ def code(
             err=True,
         )
     else:
+        _check_backend_types(settings.backend_type)
         backend = get_backend(
             settings.backend_type,
             settings.backend_url,
@@ -1816,8 +1836,13 @@ def bench_agent(
     """
     from localgate.agent.bench import TASKS, TaskResult, run_bench  # noqa: PLC0415
 
+    if json_out is not None and not json_out.parent.is_dir():
+        typer.secho(f"Not a directory: {json_out.parent}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
     settings = _settings()
     targets = list(models) if models else [settings.resolve_model(None)]
+    _check_backend_types(settings.backend_type)
     backend = get_backend(
         settings.backend_type,
         settings.backend_url,
@@ -1928,7 +1953,7 @@ def voice_say(
             typer.echo(f"wrote {out}")
         else:
             play_wav(audio)
-    except (VoiceUnavailable, ValueError) as exc:
+    except (VoiceUnavailable, ValueError, OSError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
 
