@@ -121,8 +121,13 @@ the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from ano
 decode to the wrong text without an error, so send plain text if your client uses one.
 
 An empty list gives a 400, and so does `"stream": true` with more than one prompt.
-`n` greater than 1 and `echo: true` return 400 with `unsupported_parameter`;
-`n: 1` and `echo: false` are accepted.
+If `n` or `best_of` exceeds 1, `echo` is true, `logprobs` is any number (including 0),
+or `suffix` is a non-empty string, the endpoint returns HTTP 400 before calling the backend.
+The error names the field and has code `unsupported_parameter`.
+
+Clients can omit these fields or send `null` for any of them. The endpoint also accepts
+`"n": 1`, `"echo": false`, `"best_of": 1`, and `"suffix": ""`. It strips these defaults
+before forwarding the request.
 
 ---
 

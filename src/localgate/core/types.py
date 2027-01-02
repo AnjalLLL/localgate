@@ -110,6 +110,9 @@ class CompletionRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     n: int | None = Field(default=None, ge=1)
     echo: bool | None = None
+    best_of: int | None = Field(default=None, ge=1)
+    logprobs: int | float | None = None
+    suffix: str | None = None
 
     def prompts(self) -> list[str]:
         """The prompts to complete, each on its own. Token ids are decoded, because a
