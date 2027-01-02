@@ -15,6 +15,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
 - `POST /v1/responses` accepts no-op defaults (`"truncation": "disabled"`, `"tool_choice": "auto"` / `"none"`, `"parallel_tool_calls": true`, `"service_tier": "auto"`) and ignores `metadata`, `user`, `prompt_cache_key`, and `safety_identifier`, echoing `metadata` back in the response.
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
+- `GET /v1/conversations/{session_id}` supports `?offset=` to page through older messages without duplicating or skipping messages that share a timestamp.
 
 ### Fixed
 

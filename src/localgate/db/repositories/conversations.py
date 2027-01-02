@@ -29,20 +29,33 @@ class ConversationRepository:
         return message
 
     async def recent(
-        self, session_id: str, api_key_id: str, limit: int = 20
+        self, session_id: str, api_key_id: str, limit: int = 20, offset: int = 0
     ) -> list[ConversationMessage]:
-        """The newest ``limit`` messages, returned oldest-first for display."""
+        """The newest ``limit`` messages after skipping ``offset``, returned oldest-first."""
         stmt = (
             select(ConversationMessage)
             .where(
                 ConversationMessage.session_id == session_id,
                 ConversationMessage.api_key_id == api_key_id,
             )
-            .order_by(desc(ConversationMessage.created_at))
+            .order_by(desc(ConversationMessage.created_at), desc(ConversationMessage.id))
             .limit(limit)
+            .offset(offset)
         )
         result = await self.session.execute(stmt)
         return list(reversed(result.scalars().all()))
+
+    async def exists(self, session_id: str, api_key_id: str) -> bool:
+        """Whether this key has at least one stored message in ``session_id``."""
+        stmt = (
+            select(ConversationMessage.id)
+            .where(
+                ConversationMessage.session_id == session_id,
+                ConversationMessage.api_key_id == api_key_id,
+            )
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none() is not None
 
     async def messages_after(
         self, session_id: str, api_key_id: str, after: datetime | None
