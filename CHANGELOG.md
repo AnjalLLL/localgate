@@ -18,6 +18,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate init --dry-run` no longer creates the config and data folders, and says whether the
+  admin key would be kept or written.
+- `localgate serve --workers` and `localgate code --max-turns` now reject values below 1
+  before starting the server or agent.
 - An uninstalled backend type now produces a readable configuration error and exit code 2
   in `health`, `serve`, `code`, and `bench agent`, including the configured backend pool.
 - `localgate bench agent --json` rejects a missing output directory, or a directory instead of a
