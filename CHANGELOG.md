@@ -8,9 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`, default `1.0`), mapped to
-  Piper's `length_scale` (`1 / speed`) in both the Python and executable paths. Values
-  outside the range return `422`.
+- `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`). The default, `1.0`, is the voice's
+  own speed. Values outside the range return `422`.
 - `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
 - `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
@@ -21,7 +20,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - An uninstalled backend type now produces a readable configuration error and exit code 2
   in `health`, `serve`, `code`, and `bench agent`, including the configured backend pool.
-- `localgate bench agent --json` rejects a missing output directory before running any tasks.
+- `localgate bench agent --json` rejects a missing output directory, or a directory instead of a
+  file, before running any tasks.
   `localgate voice say --out` reports file errors without a traceback.
 - Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
 - `/metrics` checks the backend itself, so `localgate_backend_up` is right after a restart and when

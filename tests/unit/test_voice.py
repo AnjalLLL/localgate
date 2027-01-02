@@ -81,8 +81,8 @@ def test_tts_without_any_piper_says_how_to_install(tmp_path, monkeypatch):
         PiperTTS(tmp_path).synthesize_sync("hello")
 
 
-#: Piper's length scale is the speed upside down. Normal speed leaves it to the voice.
-SPEEDS = pytest.mark.parametrize(("speed", "scale"), [(1.0, None), (2.0, 0.5), (0.25, 4.0)])
+#: For a voice whose own length scale is 1.5. A higher scale is slower speech.
+SPEEDS = pytest.mark.parametrize(("speed", "scale"), [(1.0, 1.5), (2.0, 0.75), (0.25, 6.0)])
 
 
 @SPEEDS
@@ -92,6 +92,8 @@ def test_speed_reaches_the_piper_package(tmp_path, monkeypatch, speed, scale):
     seen = []
 
     class FakeVoice:
+        config = SimpleNamespace(length_scale=1.5)
+
         def synthesize_wav(self, text, wav, syn_config):
             seen.append(syn_config.length_scale)
             wav.setnchannels(1)
@@ -121,10 +123,8 @@ def test_speed_reaches_the_piper_program(tmp_path, monkeypatch, speed, scale):
 
     monkeypatch.setattr(tts, "engine_name", lambda: "executable")
     monkeypatch.setattr(tts, "_piper_executable", lambda: "piper")
+    (tmp_path / "voice.onnx.json").write_text('{"inference": {"length_scale": 1.5}}')
     monkeypatch.setattr(tts, "ensure_voice", lambda *_args, **_kwargs: tmp_path / "voice.onnx")
     monkeypatch.setattr(tts.subprocess, "run", fake_run)
     assert PiperTTS(tmp_path).synthesize_sync("hello", speed=speed) == b"RIFF"
-    if scale is None:
-        assert "--length_scale" not in seen
-    else:
-        assert seen[seen.index("--length_scale") + 1] == str(scale)
+    assert seen[seen.index("--length_scale") + 1] == str(scale)

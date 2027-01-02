@@ -181,6 +181,7 @@ async def test_a_malformed_message_is_a_400(client, headers, bad):
         {**HELLO, "max_tokens": 0},
         {**HELLO, "top_k": 0},
         {**HELLO, "top_k": -1},
+        {**HELLO, "stop_sequences": ["END", ""]},
     ],
 )
 async def test_a_body_that_fails_validation_has_anthropics_error(client, headers, body):

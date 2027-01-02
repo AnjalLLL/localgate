@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -150,7 +150,8 @@ class MessagesRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     top_p: float | None = Field(default=None, gt=0.0, le=1.0)
     top_k: int | None = Field(default=None, ge=1)
-    stop_sequences: list[str] | None = None
+    # An empty one would end every reply before it starts.
+    stop_sequences: list[Annotated[str, Field(min_length=1)]] | None = None
 
 
 class EmbeddingsRequest(BaseModel):

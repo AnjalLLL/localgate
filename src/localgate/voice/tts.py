@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -119,11 +120,6 @@ def _espeak_data_dir() -> Path | None:
     return short
 
 
-def _length_scale(speed: float) -> float | None:
-    """Piper's setting for ``speed``. None at normal speed keeps the voice's own."""
-    return None if speed == 1.0 else 1.0 / speed
-
-
 class PiperTTS:
     """Synthesizes WAV audio. Thread-safe; loaded voices are cached."""
 
@@ -166,11 +162,11 @@ class PiperTTS:
             piper_voice = self._load(name)
             from piper.config import SynthesisConfig  # noqa: PLC0415
 
+            # Normal speed is the voice's own length scale, which isn't always 1.
+            config = SynthesisConfig(length_scale=piper_voice.config.length_scale / speed)
             buffer = io.BytesIO()
             with wave.open(buffer, "wb") as wav:
-                piper_voice.synthesize_wav(
-                    text, wav, syn_config=SynthesisConfig(length_scale=_length_scale(speed))
-                )
+                piper_voice.synthesize_wav(text, wav, syn_config=config)
             return buffer.getvalue()
         if engine == "executable":
             return self._synthesize_with_executable(text, name, speed)
@@ -180,7 +176,8 @@ class PiperTTS:
         model = ensure_voice(name, self.directory, download=False)
         executable = _piper_executable()
         assert executable is not None
-        scale = _length_scale(speed)
+        voice_config = json.loads(model.with_name(model.name + ".json").read_text("utf-8"))
+        own_scale = voice_config.get("inference", {}).get("length_scale", 1.0)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "speech.wav"
             completed = subprocess.run(  # noqa: S603 — fixed argv, text on stdin
@@ -190,7 +187,8 @@ class PiperTTS:
                     str(model),
                     "--output_file",
                     str(out),
-                    *(["--length_scale", str(scale)] if scale is not None else []),
+                    "--length_scale",
+                    str(own_scale / speed),
                 ],
                 input=text.encode("utf-8"),
                 capture_output=True,
