@@ -1024,6 +1024,54 @@ def test_serve_and_service_install_reject_impossible_ports(env, port):
         assert "--port" in unstyle(result.output + result.stderr)
 
 
+@pytest.mark.parametrize("value", ["0", "-5"])
+@pytest.mark.parametrize(("command", "option"), [("serve", "--workers"), ("code", "--max-turns")])
+def test_cli_rejects_non_positive_worker_and_turn_limits_before_setup(
+    env, monkeypatch, command, option, value
+):
+    settings = mock.Mock(side_effect=AssertionError("must not load settings"))
+    ensure_key = mock.Mock(side_effect=AssertionError("must not create an admin key"))
+    monkeypatch.setattr("localgate.cli._settings", settings)
+    monkeypatch.setattr("localgate.cli._ensure_admin_key", ensure_key)
+    args = [command, option, value]
+    if command == "code":
+        args.append("hello")
+
+    result = runner.invoke(app, args, env={"COLUMNS": "200"})
+
+    assert result.exit_code == 2, result.output
+    assert option in unstyle(result.stderr)
+    settings.assert_not_called()
+    ensure_key.assert_not_called()
+
+
+@pytest.mark.parametrize("workers", [[], ["--workers", "1"]])
+def test_serve_accepts_single_worker_and_default(env, monkeypatch, workers):
+    run = mock.Mock()
+    monkeypatch.setattr("uvicorn.run", run)
+    monkeypatch.setattr("localgate.cli._first_account_setup", lambda settings: None)
+
+    result = runner.invoke(app, ["serve", "--local", *workers])
+
+    assert result.exit_code == 0, result.output
+    run.assert_called_once()
+    assert not isinstance(run.call_args.args[0], str)
+
+
+@pytest.mark.parametrize(("turns", "expected"), [([], 20), (["--max-turns", "1"], 1)])
+def test_code_accepts_single_turn_and_default(env, monkeypatch, turns, expected):
+    run = mock.AsyncMock(return_value=mock.Mock(declined_a_write=False))
+    monkeypatch.setattr("localgate.agent.repl.run_single_shot", run)
+
+    result = runner.invoke(
+        app, ["code", "--local", "--no-memory", "--no-mcp", "--no-commands", *turns, "hello"]
+    )
+
+    assert result.exit_code == 0, result.output
+    run.assert_awaited_once()
+    assert run.call_args.kwargs["max_turns"] == expected
+
+
 @pytest.mark.parametrize("limit", ["0", "-1"])
 def test_audit_rejects_non_positive_limit(env, limit):
     result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
