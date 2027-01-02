@@ -131,6 +131,7 @@ class ResponsesRequest(BaseModel):
     stream: bool | None = None
     max_output_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class MessagesRequest(BaseModel):
