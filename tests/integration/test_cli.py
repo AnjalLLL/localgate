@@ -62,6 +62,27 @@ def test_backends_lists_the_installed_adapters(env):
     assert "vllm" in result.stdout
 
 
+def test_bench_rejects_missing_json_directory_before_running(env, monkeypatch):
+    run_bench = mock.AsyncMock(return_value=[])
+    monkeypatch.setattr("localgate.agent.bench.run_bench", run_bench)
+
+    result = runner.invoke(app, ["bench", "agent", "--json", "missing-folder/results.json"])
+
+    run_bench.assert_not_awaited()
+    assert result.exit_code == 2
+    assert "missing-folder" in result.stderr
+
+
+def test_voice_say_reports_missing_output_directory(env, monkeypatch):
+    monkeypatch.setattr("localgate.voice.tts.PiperTTS.synthesize_sync", lambda *args: b"audio")
+
+    result = runner.invoke(app, ["voice", "say", "hi", "--out", "missing-folder/hi.wav"])
+
+    assert result.exit_code == 1
+    assert "missing-folder" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_db_upgrade_then_current(env):
     upgrade = runner.invoke(app, ["db", "upgrade"])
     assert upgrade.exit_code == 0

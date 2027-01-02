@@ -1814,6 +1814,10 @@ def bench_agent(
     """
     from localgate.agent.bench import TASKS, TaskResult, run_bench  # noqa: PLC0415
 
+    if json_out is not None and not json_out.parent.is_dir():
+        typer.secho(f"Not a directory: {json_out.parent}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
     settings = _settings()
     targets = list(models) if models else [settings.resolve_model(None)]
     backend = get_backend(
@@ -1926,7 +1930,7 @@ def voice_say(
             typer.echo(f"wrote {out}")
         else:
             play_wav(audio)
-    except (VoiceUnavailable, ValueError) as exc:
+    except (VoiceUnavailable, ValueError, OSError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
 

@@ -16,6 +16,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate bench agent --json` rejects a missing output directory before running any tasks.
+  `localgate voice say --out` reports file errors without a traceback.
 - Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
 - `/metrics` checks the backend itself, so `localgate_backend_up` is right after a restart and when
   a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
