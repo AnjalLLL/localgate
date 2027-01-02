@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `/metrics` now checks the backend itself on each scrape (bounded to 3 s), so `localgate_backend_up` is accurate right after a restart or after a backend goes down without needing a prior `/health` call (#246).
+
 ## [1.7.0] — 2027-01-02
 
 ### Added
