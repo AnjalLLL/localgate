@@ -18,6 +18,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
 - `POST /v1/completions` refuses `best_of` above 1, `logprobs` and `suffix` with a 400 instead of
   ignoring them.
+- `localgate serve --workers` and `localgate code --max-turns` now reject values below 1 with exit
+  code 2 instead of accepting impossible counts.
 
 ## [1.7.0] — 2027-01-02
 

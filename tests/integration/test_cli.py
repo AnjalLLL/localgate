@@ -949,6 +949,22 @@ def test_audit_rejects_non_positive_limit(env, limit):
     assert "--limit" in unstyle(result.output + result.stderr)
 
 
+@pytest.mark.parametrize("workers", ["0", "-3"])
+def test_serve_rejects_non_positive_workers(env, workers):
+    result = runner.invoke(app, ["serve", "--workers", workers], env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    assert "--workers" in unstyle(result.output + result.stderr)
+
+
+@pytest.mark.parametrize("max_turns", ["0", "-5"])
+def test_code_rejects_non_positive_max_turns(env, max_turns):
+    result = runner.invoke(
+        app, ["code", "--max-turns", max_turns, "hello"], env={"COLUMNS": "200"}
+    )
+    assert result.exit_code == 2, result.output
+    assert "--max-turns" in unstyle(result.output + result.stderr)
+
+
 def test_health_json_reports_backends_and_database(env):
     runner.invoke(app, ["db", "upgrade"])
 
