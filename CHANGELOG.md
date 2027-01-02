@@ -18,6 +18,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 - `GET /v1/conversations/{session_id}` supports `?offset=` to page through older messages without duplicating or skipping messages that share a timestamp.
 - `/metrics` exposes `localgate_backend_reachable{backend="..."}` for every configured backend, checked concurrently with a 3-second timeout (while keeping `localgate_backend_up` unchanged).
+- `POST /v1/messages` supports the client's own tools: `tools`, `tool_choice`, and `tool_use` and
+  `tool_result` blocks, also with `"stream": true`.
 
 ### Fixed
 
