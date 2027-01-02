@@ -152,6 +152,8 @@ class MessagesRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=1)
     # An empty one would end every reply before it starts.
     stop_sequences: list[Annotated[str, Field(min_length=1)]] | None = None
+    tools: list[dict[str, Any]] | None = None
+    tool_choice: dict[str, Any] | None = None
 
 
 class EmbeddingsRequest(BaseModel):

@@ -1,4 +1,4 @@
-"""``/v1/messages``: a text request in Anthropic's format, answered through the chat route."""
+"""``/v1/messages``: a request in Anthropic's format, answered through the chat route."""
 
 import json
 
@@ -128,7 +128,8 @@ async def test_a_cut_off_reply_says_so(app, client, headers, finish_reason, stop
 @pytest.mark.parametrize(
     ("sent", "named"),
     [
-        ({"tools": [{"name": "add", "input_schema": {"type": "object"}}]}, "`tools`"),
+        ({"tools": [{"type": "web_search_20250305", "name": "web_search"}]}, "`tools[0]`"),
+        ({"tools": [{"name": "add", "input_schema": {}, "defer_loading": True}]}, "defer_loading`"),
         ({"thinking": {"type": "enabled", "budget_tokens": 1024}}, "`thinking`"),
         ({"messages": [{"role": "user", "content": [{"type": "image", "source": {}}]}]}, "'image'"),
         ({"system": [{"type": "document"}]}, "`system[0]`"),
@@ -162,6 +163,10 @@ async def test_empty_values_count_as_not_sent(app, client, headers):
         [{"role": "user"}],
         [{"role": "user", "content": [{"type": "text"}]}],
         [{"role": "user", "content": {"type": "text", "text": "Hello"}}],
+        [{"role": "user", "content": [{"type": "tool_use", "id": "1", "name": "f", "input": {}}]}],
+        [{"role": "assistant", "content": [{"type": "tool_use", "id": "1", "name": "f"}]}],
+        [{"role": "assistant", "content": [{"type": "tool_result", "tool_use_id": "1"}]}],
+        [{"role": "user", "content": [{"type": "tool_result", "content": "18"}]}],
     ],
 )
 async def test_a_malformed_message_is_a_400(client, headers, bad):
@@ -422,6 +427,25 @@ async def test_the_token_count_is_that_of_message_start(client, headers, body):
     assert resp.json()["input_tokens"] > 0
 
 
+async def test_the_tools_and_their_calls_are_in_the_token_count(client, headers):
+    async def count(**body):
+        counted = (await _count(client, headers, **body)).json()["input_tokens"]
+        start = (await _events(client, headers, **body))[0]
+        assert counted == start["message"]["usage"]["input_tokens"]
+        return counted
+
+    call = {"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {"city": "Brno"}}
+    result = {"type": "tool_result", "tool_use_id": "call_1", "content": "18 °C"}
+    text = await count()
+    tools = await count(tools=[WEATHER])
+    called = [*HELLO["messages"], {"role": "assistant", "content": [call]}]
+
+    assert text < tools
+    assert await count(tools=[WEATHER], tool_choice={"type": "none"}) == text
+    with_call = await count(messages=called)
+    assert text < with_call < await count(messages=[*called, {"role": "user", "content": [result]}])
+
+
 async def test_counting_tokens_runs_nothing_and_uses_no_tokens(app, client, headers):
     assert (await _count(client, headers)).status_code == 200
 
@@ -449,7 +473,8 @@ async def test_counting_tokens_checks_the_key_and_its_request_limit(client, admi
 @pytest.mark.parametrize(
     ("sent", "status", "named"),
     [
-        ({"tools": [{"name": "search"}]}, 400, "`tools`"),
+        ({"tools": [{"name": "search"}]}, 400, "`tools[0].input_schema`"),
+        ({"thinking": {"type": "enabled"}}, 400, "`thinking`"),
         ({"messages": [{"role": "user", "content": [{"type": "image"}]}]}, 400, "'image'"),
         ({"messages": []}, 422, "messages"),
     ],
@@ -461,3 +486,287 @@ async def test_what_cannot_be_counted_has_anthropics_error(client, headers, sent
     kind, message = _error(resp)
     assert kind == "invalid_request_error"
     assert named in message
+
+
+WEATHER = {
+    "name": "get_weather",
+    "description": "The weather in a city.",
+    "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}},
+}
+
+
+def _call(name, arguments, **fields):
+    return {"type": "function", "function": {"name": name, "arguments": arguments}, **fields}
+
+
+def _replies(backend, message, finish_reason="tool_calls"):
+    """Make ``backend`` answer with ``message`` and note the request as the fake does."""
+
+    async def chat(request):
+        backend.calls.append(request)
+        return {"choices": [{"message": message, "finish_reason": finish_reason}]}
+
+    backend.chat = chat
+
+
+@pytest.mark.parametrize("finish_reason", ["tool_calls", "stop"])
+async def test_a_tool_call_becomes_a_tool_use_block(app, client, headers, finish_reason):
+    calls = [_call("get_weather", '{"city": "Brno"}', id="call_1"), _call("now", "")]
+    _replies(app.state.backend, {"content": None, "tool_calls": calls}, finish_reason)
+    tools = [WEATHER, {"type": "custom", "name": "now", "input_schema": {}, "cache_control": {}}]
+
+    body = (await _create(client, headers, tools=tools)).json()
+
+    [weather, now] = body["content"]
+    assert weather == {
+        "type": "tool_use",
+        "id": "call_1",
+        "name": "get_weather",
+        "input": {"city": "Brno"},
+    }
+    assert (now["name"], now["input"]) == ("now", {})
+    assert now["id"]
+    assert body["stop_reason"] == "tool_use"
+    sent = app.state.backend.calls[-1]
+    assert sent["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "The weather in a city.",
+                "parameters": WEATHER["input_schema"],
+            },
+        },
+        {"type": "function", "function": {"name": "now", "parameters": {}}},
+    ]
+    assert "tool_choice" not in sent
+
+
+async def test_text_before_a_tool_call_is_kept(app, client, headers):
+    call = _call("get_weather", "{}", id="call_1")
+    _replies(app.state.backend, {"content": "Let me look.", "tool_calls": [call]})
+
+    content = (await _create(client, headers, tools=[WEATHER])).json()["content"]
+
+    assert [block["type"] for block in content] == ["text", "tool_use"]
+    assert content[0]["text"] == "Let me look."
+
+
+async def test_tool_results_follow_the_calls_in_the_chat(app, client, headers):
+    def result(call_id, **fields):
+        return {"type": "tool_result", "tool_use_id": call_id, **fields}
+
+    uses = [
+        {"type": "tool_use", "id": f"call_{i}", "name": "get_weather", "input": {"city": city}}
+        for i, city in enumerate(("Brno", "Zürich", "Oslo"))
+    ]
+    resp = await _create(
+        client,
+        headers,
+        tools=[WEATHER],
+        messages=[
+            {"role": "user", "content": "Where is it warmest?"},
+            {"role": "assistant", "content": [{"type": "text", "text": "I'll look."}, *uses]},
+            {
+                "role": "user",
+                "content": [
+                    result("call_0", content="18 °C"),
+                    result("call_1", content=[{"type": "text", "text": "timeout"}], is_error=True),
+                    result("call_2"),
+                    {"type": "text", "text": "Be brief."},
+                ],
+            },
+        ],
+    )
+
+    assert resp.status_code == 200, resp.text
+    sent = app.state.backend.calls[-1]["messages"]
+    assert [m["role"] for m in sent] == ["user", "assistant", "tool", "tool", "tool", "user"]
+    assert sent[1]["content"] == "I'll look."
+    assert [call["id"] for call in sent[1]["tool_calls"]] == ["call_0", "call_1", "call_2"]
+    function = sent[1]["tool_calls"][1]["function"]
+    assert (function["name"], json.loads(function["arguments"])) == (
+        "get_weather",
+        {"city": "Zürich"},
+    )
+    assert [(m["tool_call_id"], m["content"]) for m in sent[2:5]] == [
+        ("call_0", "18 °C"),
+        ("call_1", "Error: timeout"),
+        ("call_2", ""),
+    ]
+    assert sent[5]["content"] == "Be brief."
+
+
+@pytest.mark.parametrize(
+    ("choice", "sent"),
+    [
+        ({"type": "auto"}, {}),
+        ({"type": "any"}, {"tool_choice": "required"}),
+        (
+            {"type": "tool", "name": "get_weather", "disable_parallel_tool_use": True},
+            {
+                "tool_choice": {"type": "function", "function": {"name": "get_weather"}},
+                "parallel_tool_calls": False,
+            },
+        ),
+        ({"type": "none"}, None),  # no tools either
+    ],
+)
+async def test_tool_choice_reaches_the_backend(app, client, headers, choice, sent):
+    resp = await _create(client, headers, tools=[WEATHER], tool_choice=choice)
+
+    assert resp.status_code == 200, resp.text
+    call = app.state.backend.calls[-1]
+    assert ("tools" in call) is (sent is not None)
+    found = {k: call[k] for k in ("tool_choice", "parallel_tool_calls") if k in call}
+    assert found == (sent or {})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"tools": [WEATHER], "tool_choice": {"type": "tool", "name": "other"}},
+        {"tools": [WEATHER], "tool_choice": {"type": "required"}},
+        {"tool_choice": {"type": "any"}},
+        {"tools": [{"name": "add"}]},
+        {"tools": [{"input_schema": {}}]},
+    ],
+)
+async def test_tools_that_cannot_work_are_a_400(app, client, headers, bad):
+    resp = await _create(client, headers, **bad)
+
+    assert resp.status_code == 400, resp.text
+    assert _error(resp)[0] == "invalid_request_error"
+    assert app.state.backend.calls == []
+
+
+@pytest.mark.parametrize("arguments", ['{"city": "Br', "[]", "Brno"])
+async def test_a_call_nobody_can_read_is_an_error(app, client, headers, arguments):
+    _replies(app.state.backend, {"tool_calls": [_call("get_weather", arguments, id="call_1")]})
+
+    resp = await _create(client, headers, tools=[WEATHER])
+
+    assert resp.status_code == 502
+    kind, message = _error(resp)
+    assert kind == "api_error"
+    assert "get_weather" in message
+
+
+async def test_a_call_cut_off_by_the_token_limit_is_left_out(app, client, headers):
+    calls = [_call("now", "{}", id="call_1"), _call("get_weather", '{"city": "Br', id="call_2")]
+    _replies(app.state.backend, {"content": "", "tool_calls": calls}, "length")
+
+    body = (await _create(client, headers, tools=[WEATHER])).json()
+
+    assert [block["id"] for block in body["content"]] == ["call_1"]
+    assert body["stop_reason"] == "max_tokens"
+
+
+def _piece(finish_reason=None, **delta):
+    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
+
+
+def _blocks(events):
+    """The content blocks, put together as a client does, in the order of their events."""
+    blocks = []
+    for event in events:
+        if event["type"] == "content_block_start":
+            assert event["index"] == len(blocks)
+            blocks.append({**event["content_block"], "pieces": ""})
+        elif event["type"] == "content_block_delta":
+            assert event["index"] == len(blocks) - 1  # no block is open beside another
+            assert "stopped" not in blocks[-1]
+            delta = event["delta"]
+            blocks[-1]["pieces"] += delta.get("text") or delta.get("partial_json")
+        elif event["type"] == "content_block_stop":
+            assert event["index"] == len(blocks) - 1
+            blocks[-1]["stopped"] = True
+    return blocks
+
+
+async def test_a_streamed_tool_call_has_anthropics_events(app, client, headers):
+    def more(index, arguments, **fields):
+        return {"index": index, "function": {"arguments": arguments}, **fields}
+
+    _streams(
+        app.state.backend,
+        [
+            _piece(role="assistant", content=""),
+            _piece(content="Let me look."),
+            _piece(tool_calls=[_call("get_weather", "", index=0, id="call_1")]),
+            _piece(tool_calls=[more(0, '{"city": ')]),
+            _piece(tool_calls=[more(0, '"Brno"}', id="call_1")]),
+            _piece(tool_calls=[_call("now", "", index=1, id="call_2")]),
+            # As Ollama sends them, whole and several at once.
+            _piece(
+                tool_calls=[
+                    _call("get_weather", '{"city": "Oslo"}', index=2, id="call_3"),
+                    _call("now", "{}", index=3, id="call_4"),
+                ]
+            ),
+            _piece("tool_calls"),
+        ],
+    )
+
+    events = await _events(client, headers, tools=[WEATHER])
+
+    assert [
+        (b["type"], b.get("id"), b.get("name"), b.get("input"), b["pieces"], b["stopped"])
+        for b in _blocks(events)
+    ] == [
+        ("text", None, None, None, "Let me look.", True),
+        ("tool_use", "call_1", "get_weather", {}, '{"city": "Brno"}', True),
+        ("tool_use", "call_2", "now", {}, "", True),
+        ("tool_use", "call_3", "get_weather", {}, '{"city": "Oslo"}', True),
+        ("tool_use", "call_4", "now", {}, "{}", True),
+    ]
+    assert events[-2]["delta"]["stop_reason"] == "tool_use"
+    assert events[-1]["type"] == "message_stop"
+
+
+async def test_a_streamed_tool_call_alone_has_no_text_block(app, client, headers):
+    calls = [_call("now", "{}", index=0, id="call_1")]
+    _streams(app.state.backend, [_piece("tool_calls", tool_calls=calls)])
+
+    assert [b["type"] for b in _blocks(await _events(client, headers))] == ["tool_use"]
+
+
+async def test_an_empty_stream_has_an_empty_text_block(app, client, headers):
+    _streams(app.state.backend, [_piece("stop")])
+
+    events = await _events(client, headers)
+
+    assert _blocks(events) == [{"type": "text", "text": "", "pieces": "", "stopped": True}]
+    assert events[-2]["delta"]["stop_reason"] == "end_turn"
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [_call("get_weather", '{"city": "Br', index=0, id="call_1")],
+        [  # the second call begins before the first is whole
+            _call("get_weather", '{"city": ', index=0, id="call_1"),
+            _call("now", "{}", index=1, id="call_2"),
+        ],
+        [{"index": 0, "function": {"arguments": "{}"}}],
+    ],
+)
+async def test_a_streamed_call_nobody_can_read_ends_in_an_error(app, client, headers, calls):
+    _streams(app.state.backend, [_piece(tool_calls=calls), _piece("tool_calls")])
+
+    events = await _events(client, headers)
+
+    assert events[-1]["type"] == "error"
+    assert events[-1]["error"]["type"] == "api_error"
+    assert "message_stop" not in [e["type"] for e in events]
+    assert app.state.scheduler.active == 0
+
+
+async def test_a_streamed_call_cut_off_by_the_token_limit_says_so(app, client, headers):
+    calls = [_call("get_weather", '{"city": "Br', index=0, id="call_1")]
+    _streams(app.state.backend, [_piece(tool_calls=calls), _piece("length")])
+
+    events = await _events(client, headers)
+
+    assert events[-2]["delta"]["stop_reason"] == "max_tokens"
+    assert events[-1]["type"] == "message_stop"
