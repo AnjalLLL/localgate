@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from localgate import __version__
 from localgate.api.deps import require_admin
+from localgate.core.errors import InvalidRequestError
 from localgate.core.netinfo import is_loopback_host, share_urls
 from localgate.db.repositories.audit import audit
 
@@ -65,8 +66,14 @@ class QRRequest(BaseModel):
 @router.post("/share/qr")
 async def share_qr(body: QRRequest) -> Response:
     """An SVG QR code for ``text`` (a connect link)."""
+    try:
+        qr = segno.make(body.text, error="m")
+    except segno.DataOverflowError as exc:
+        # How much fits depends on the characters, so max_length alone can't tell.
+        raise InvalidRequestError(
+            "This text is too long for a QR code. Shorten it and try again.",
+            code="text_too_long",
+        ) from exc
     buffer = io.BytesIO()
-    segno.make(body.text, error="m").save(
-        buffer, kind="svg", scale=6, border=2, dark="#1a1a1a", light="#ffffff", xmldecl=False
-    )
+    qr.save(buffer, kind="svg", scale=6, border=2, dark="#1a1a1a", light="#ffffff", xmldecl=False)
     return Response(buffer.getvalue(), media_type="image/svg+xml")

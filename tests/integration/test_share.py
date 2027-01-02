@@ -31,6 +31,20 @@ async def test_qr_codes_are_svg(client):
     assert response.text.lstrip().startswith("<svg")
 
 
+async def test_a_text_too_long_for_a_qr_code_is_refused(client):
+    response = await client.post("/admin/share/qr", headers=ADMIN, json={"text": "あ" * 1500})
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "text_too_long"
+    assert "too long for a QR code" in error["message"]
+
+
+async def test_the_longest_plain_text_still_fits_in_a_qr_code(client):
+    response = await client.post("/admin/share/qr", headers=ADMIN, json={"text": "a" * 1500})
+    assert response.status_code == 200
+    assert response.text.lstrip().startswith("<svg")
+
+
 async def test_connect_page_is_public_and_locked_down(client):
     response = await client.get("/connect")
     assert response.status_code == 200

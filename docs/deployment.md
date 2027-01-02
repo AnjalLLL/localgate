@@ -141,7 +141,8 @@ Upgrading from localgate 0.1–0.2 is handled automatically — see
 | `localgate_backend_errors_total{backend}` | Backend health, as your users experience it |
 | `localgate_rate_limited_total` | Keys hitting their ceiling |
 | `localgate_cache_events_total{outcome}` | Cache hit rate |
-| `localgate_backend_up` | 1/0 from a bounded live backend check on each scrape |
+| `localgate_backend_up` | 1/0 from a bounded live check of the primary backend on each scrape |
+| `localgate_backend_reachable{backend}` | 1/0 from a bounded live check of each configured backend on each scrape |
 | `localgate_inference_active{backend}` | Requests running on a slot right now |
 | `localgate_inference_queued{backend}` | Requests waiting for a free slot |
 | `localgate_queue_rejected_total{backend,reason}` | 503s because the queue was full or the wait timed out |

@@ -387,3 +387,77 @@ async def test_a_stream_counts_towards_the_keys_quota(client, admin_headers):
 
     over = await _create(client, headers, stream=True)
     assert (over.status_code, _error(over)[0]) == (429, "rate_limit_error")
+
+
+async def _count(client, headers, **body):
+    """As the SDK asks: without `max_tokens`."""
+    asked = {"model": "fake-model", "messages": HELLO["messages"], **body}
+    return await client.post("/v1/messages/count_tokens", headers=headers, json=asked)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"system": "Answer in one sentence, please."},
+        {
+            "system": [{"type": "text", "text": "Be brief."}, {"type": "text", "text": "Be kind."}],
+            "messages": [
+                {"role": "user", "content": "Why is the sky blue?"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "Rayleigh scattering."}],
+                },
+                {"role": "user", "content": "And at night?"},
+            ],
+        },
+    ],
+)
+async def test_the_token_count_is_that_of_message_start(client, headers, body):
+    resp = await _count(client, headers, **body)
+    assert resp.status_code == 200, resp.text
+
+    start = (await _events(client, headers, **body))[0]
+    assert resp.json() == {"input_tokens": start["message"]["usage"]["input_tokens"]}
+    assert resp.json()["input_tokens"] > 0
+
+
+async def test_counting_tokens_runs_nothing_and_uses_no_tokens(app, client, headers):
+    assert (await _count(client, headers)).status_code == 200
+
+    assert app.state.backend.calls == []
+    used = (await client.get("/v1/usage", headers=headers)).json()
+    assert (used["request_count"], used["prompt_tokens"]) == (0, 0)
+
+
+async def test_counting_tokens_checks_the_key_and_its_request_limit(client, admin_headers):
+    assert (await _count(client, {})).status_code == 401
+    made = await client.post(
+        "/admin/keys",
+        headers=admin_headers,
+        json={"name": "limited", "rate_limit_per_min": 2, "allowed_models": ["fake-model"]},
+    )
+    headers = {"x-api-key": made.json()["api_key"]}
+
+    refused = await _count(client, headers, model="other")
+    assert (refused.status_code, _error(refused)[0]) == (403, "permission_error")
+    assert (await _count(client, headers)).status_code == 200
+    over = await _count(client, headers)
+    assert (over.status_code, _error(over)[0]) == (429, "rate_limit_error")
+
+
+@pytest.mark.parametrize(
+    ("sent", "status", "named"),
+    [
+        ({"tools": [{"name": "search"}]}, 400, "`tools`"),
+        ({"messages": [{"role": "user", "content": [{"type": "image"}]}]}, 400, "'image'"),
+        ({"messages": []}, 422, "messages"),
+    ],
+)
+async def test_what_cannot_be_counted_has_anthropics_error(client, headers, sent, status, named):
+    resp = await _count(client, headers, **sent)
+
+    assert resp.status_code == status
+    kind, message = _error(resp)
+    assert kind == "invalid_request_error"
+    assert named in message

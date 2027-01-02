@@ -12,13 +12,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
   own speed. Values outside the range return `422`.
 - `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
+- `POST /v1/messages/count_tokens` counts the input tokens of a message without running the model, as in Anthropic's API.
 - `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
 - `POST /v1/responses` accepts no-op defaults (`"truncation": "disabled"`, `"tool_choice": "auto"` / `"none"`, `"parallel_tool_calls": true`, `"service_tier": "auto"`) and ignores `metadata`, `user`, `prompt_cache_key`, and `safety_identifier`, echoing `metadata` back in the response.
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 - `GET /v1/conversations/{session_id}` supports `?offset=` to page through older messages without duplicating or skipping messages that share a timestamp.
+- `/metrics` exposes `localgate_backend_reachable{backend="..."}` for every configured backend, checked concurrently with a 3-second timeout (while keeping `localgate_backend_up` unchanged).
 
 ### Fixed
 
+- `POST /admin/share/qr` answers `400` with the code `text_too_long` when a text does not fit in a
+  QR code, for example 1500 Japanese characters. It was a `500` error.
 - `localgate init --dry-run` no longer creates the config and data folders, and says whether the
   admin key would be kept or written.
 - `localgate serve --workers` and `localgate code --max-turns` now reject values below 1

@@ -1,5 +1,7 @@
 """``POST /v1/messages`` — Anthropic's Messages API, for tools that only speak that.
 
+``POST /v1/messages/count_tokens`` counts the tokens of such a request without running it.
+
 As on ``/v1/responses``, the request becomes a chat request for the chat route itself, so
 a key's limits, failover, the cache, memory and usage records are those of a chat. Only
 the answer is translated back: the chunks of a streamed chat become this API's events.
@@ -21,7 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.api.chat import SSE_HEADERS, chat_completions
 from localgate.api.deps import enforce_rate_limit, get_session
-from localgate.core.errors import MESSAGES_PATH, InvalidRequestError
+from localgate.core.errors import COUNT_TOKENS_PATH, MESSAGES_PATH, InvalidRequestError
+from localgate.core.key_policy import enforce_key_access
 from localgate.core.streaming import DONE, ClosingStreamingResponse, extract_delta
 from localgate.core.token_counter import count_message_tokens, count_tokens
 from localgate.core.types import ChatCompletionRequest, ChatMessage, MessagesRequest
@@ -83,6 +86,25 @@ async def create_message(
     }
 
 
+@router.post(COUNT_TOKENS_PATH)
+async def count_input_tokens(
+    body: MessagesRequest,
+    request: Request,
+    api_key: APIKey = Depends(enforce_rate_limit),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, int]:
+    """The ``input_tokens`` that ``message_start`` would have, without running the model."""
+    _refuse_unsupported_fields(body)
+    messages = _as_chat(body)
+    model = request.app.state.settings.resolve_model(body.model)
+    await enforce_key_access(api_key, body.model, model, session)
+    return {"input_tokens": _count_input(messages)}
+
+
+def _count_input(messages: list[ChatMessage]) -> int:
+    return count_message_tokens([m.model_dump() for m in messages])
+
+
 def _new_message(chat: ChatCompletionRequest, model: str) -> dict[str, Any]:
     """The reply before any of its text is there."""
     return {
@@ -95,7 +117,7 @@ def _new_message(chat: ChatCompletionRequest, model: str) -> dict[str, Any]:
         "stop_sequence": None,
         "usage": {
             # localgate's own count, until the backend's is there.
-            "input_tokens": count_message_tokens([m.model_dump() for m in chat.messages]),
+            "input_tokens": _count_input(chat.messages),
             "output_tokens": 0,
             "cache_creation_input_tokens": 0,
             "cache_read_input_tokens": 0,
