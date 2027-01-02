@@ -4,8 +4,8 @@ Clients point the OpenAI SDK at localgate, and that SDK parses failures out of
 ``{"error": {"message", "type", "code"}}``. FastAPI's default ``{"detail": ...}``
 envelope would surface to those clients as an unhelpful generic error, so every
 error localgate returns is rendered in the OpenAI shape instead (see
-``install_exception_handlers``). ``/v1/messages`` is there for Anthropic's SDK, so its
-errors have Anthropic's shape.
+``install_exception_handlers``). ``/v1/messages`` and the routes below it are there for
+Anthropic's SDK, so their errors have Anthropic's shape.
 """
 
 from __future__ import annotations
@@ -96,8 +96,9 @@ def error_body(message: str, error_type: str, code: str | None = None) -> dict[s
     return {"error": {"message": message, "type": error_type, "code": code}}
 
 
-#: The one route that speaks Anthropic's API.
+#: The routes that speak Anthropic's API.
 MESSAGES_PATH = "/v1/messages"
+COUNT_TOKENS_PATH = f"{MESSAGES_PATH}/count_tokens"
 #: localgate's error types that Anthropic's API has under the same name.
 _SHARED_TYPES = frozenset(
     {
@@ -114,7 +115,7 @@ def _error_body_for(
     request: Request, message: str, error_type: str, code: str | None = None
 ) -> dict[str, Any]:
     """The error in the shape that the clients of this path read."""
-    if not request.url.path.endswith(MESSAGES_PATH):
+    if not request.url.path.endswith((MESSAGES_PATH, COUNT_TOKENS_PATH)):
         return error_body(message, error_type, code)
     if error_type == "service_unavailable":
         error_type = "overloaded_error"
