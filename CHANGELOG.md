@@ -11,6 +11,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`, default `1.0`), mapped to
   Piper's `length_scale` (`1 / speed`) in both the Python and executable paths. Values
   outside the range return `422`.
+- `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 
