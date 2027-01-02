@@ -48,7 +48,7 @@ sharing by default.
 | `--public` | off | Also open an internet address through a free Cloudflare tunnel. It changes at every start. |
 | `--host` | `LOCALGATE_HOST` | Interface to bind. |
 | `--port` | `LOCALGATE_PORT` (`8000`) | Port to bind. |
-| `--workers` | `1` | Worker processes. Each has its own prompt cache, and its own rate limits unless `LOCALGATE_REDIS_URL` is set. |
+| `--workers` | `1` | Worker processes. Each has its own prompt cache and rate limits unless `LOCALGATE_REDIS_URL` is set. |
 | `--reload` | off | For development: restart when a Python file in or below the current directory changes. Runs one process, whatever `--workers` says. On Windows, a restart also closes the `--public` address. |
 | `--proxy-headers` / `--no-proxy-headers` | off | Trust `X-Forwarded-For` and `X-Forwarded-Proto` from a reverse proxy. |
 | `--forwarded-allow-ips` | `FORWARDED_ALLOW_IPS` | The proxy addresses to trust, comma-separated, or `*`. Needs `--proxy-headers`. |
