@@ -24,7 +24,12 @@ disclosure before anything is made public.
 ### API keys
 
 Keys are 32 bytes from `secrets.token_urlsafe` (256 bits of entropy) and stored as a
-**SHA-256 hash**. The raw key is shown exactly once, at creation, and is not recoverable.
+**SHA-256 hash**, which is all that authentication uses.
+
+By default an **encrypted copy** (AES-256-GCM, with a key derived from the admin key) is stored
+too, so an admin can show the key again. Changing the admin key makes these copies unreadable.
+No copy is stored with `LOCALGATE_API_KEY_REVEAL_ENABLED=false` or with the default admin key:
+then the raw key is shown once, at creation, and can't be recovered.
 
 **SHA-256, not bcrypt — and that is deliberate.** Bcrypt is slow on purpose, because
 passwords are low-entropy and an attacker runs a dictionary against them. An API key here
@@ -45,15 +50,15 @@ differing byte, so how long it takes to fail leaks how much of the secret the ca
 right — enough, over many requests, to reconstruct it a byte at a time.
 
 localgate **refuses to start** with `LOCALGATE_ENVIRONMENT=production` and the placeholder
-admin key still in place. In development it starts, but warns at startup and reports it in
-`GET /health`.
+admin key still in place, or when that key is used while listening on anything but this machine.
+Otherwise it starts, but warns at startup and reports it in `GET /health`.
 
 ### What isn't logged
 
 Prompts and completions are never written to logs. Sessions and keys appear by id only.
 Database credentials are redacted in `GET /admin/config` and in startup logs.
 
-`GET /admin/export` excludes key hashes.
+`GET /admin/export` excludes key hashes and the encrypted copies.
 
 ## Isolation guarantees
 
@@ -69,18 +74,20 @@ Database credentials are redacted in `GET /admin/config` and in startup logs.
 
 ## Things you should know before deploying
 
-- **`/metrics` is unauthenticated.** It exposes counts and latencies — never prompts or key
-  material — but keep it off a public listener. Prometheus has no good way to hold a bearer
-  token per target, which is why it's open.
-- **Rate limits are per process.** N workers means the effective limit is N × what you
-  configured. See [Deployment](docs/deployment.md).
-- **The admin key is a single shared secret.** There are no admin roles or per-admin keys.
-  Treat it like a root password.
+- **`/metrics` needs no key.** It exposes counts and latencies — never prompts or key
+  material. Like the dashboard and `/admin`, it only answers this machine, local networks and
+  Tailscale by default (`LOCALGATE_ADMIN_ALLOWED_NETWORKS`). Still keep it off a public
+  listener: behind a reverse proxy, outside visitors can look like local ones.
+- **Rate limits are per process unless `LOCALGATE_REDIS_URL` is set.** Without it, N workers
+  means the effective limit is N × what you configured. See [Deployment](docs/deployment.md).
+- **The admin key is a single shared secret.** Treat it like a root password. Dashboard accounts
+  sign in with their own email and password, but there are no roles: each has full admin access.
 
 ## Practices
 
 - All SQL goes through SQLAlchemy's parameterized queries. No string-built SQL anywhere.
 - All request bodies are validated by Pydantic before any handler touches them.
 - `tests/integration/test_key_management.py::test_every_route_is_guarded` asserts that no
-  route is reachable without a key, except a short explicit list of endpoints meant to be
-  open (`/health`, `/health/live`, `/metrics`, the docs).
+  API route is reachable without a key, except a short explicit list of endpoints meant to be
+  open (`/health`, `/health/live`, `/metrics`, the landing and connect pages, and dashboard
+  sign-in).
