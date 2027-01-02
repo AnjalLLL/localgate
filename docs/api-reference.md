@@ -148,7 +148,7 @@ curl http://localhost:8000/v1/responses \
 | Field | Notes |
 |---|---|
 | `model` | As for chat, aliases included |
-| `input` | Required. A string, or a list of messages with the role `user`, `assistant`, `system` or `developer`. The content of a message is a string or a list of `input_text` and `output_text` parts, so the `output` of an earlier reply can be sent back as it is |
+| `input` | Required. A string, or a list of messages with the role `user`, `assistant`, `system` or `developer`. The content of a message is a string or a list of `input_text`, `output_text`, and `input_image` parts (using `image_url` with an inline `data:image/...;base64,...` data URI on Ollama; `file_id` is rejected because localgate has no file storage), so the `output` of an earlier reply can be sent back as it is |
 | `instructions` | Sent as the first system message |
 | `max_output_tokens` | The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
@@ -165,8 +165,8 @@ as `response.created` and `response.output_text.delta`. The last event is `respo
 `response.incomplete` or, when the backend fails midway, `response.failed`, and carries the whole
 `response` object. There is no `data: [DONE]` after it.
 
-Only text is supported so far. Any other field, such as `tools` or `previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
-an image, a file or a tool call in `input`. Fields that are `null`, `false` or empty count as not
+Text and inline images are supported. Any other field, such as `tools` or `previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
+a file (`file_id` or `input_file`) or a tool call in `input`. Fields that are `null`, `false` or empty count as not
 sent. Default values that change nothing are accepted too: `"truncation": "disabled"`,
 `"tool_choice": "auto"` or `"none"`, `"parallel_tool_calls": true`, and `"service_tier": "auto"`.
 `metadata`, `user`, `prompt_cache_key`, and `safety_identifier` are ignored (with `metadata` echoed
