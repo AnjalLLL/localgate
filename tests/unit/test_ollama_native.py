@@ -9,6 +9,7 @@ import pytest
 
 from localgate.backends.ollama import OllamaBackend, from_native_response, to_native_request
 from localgate.backends.openai_compat import OpenAICompatBackend
+from localgate.core.errors import InvalidRequestError
 
 
 def test_to_native_request_converts_tool_history_and_options():
@@ -453,3 +454,32 @@ def test_to_native_request_treats_null_text_as_empty():
         {"model": "qwen", "messages": [{"role": "user", "content": parts}]}, stream=False
     )
     assert native["messages"][0]["content"].strip() == "hello"
+
+
+@pytest.mark.parametrize("images", [[], ["YQ=="], ["YQ==", "Yg=="]])
+def test_native_images_stay_with_their_message(images):
+    content = [{"type": "text", "text": "Describe"}]
+    for data in images:
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}})
+    content.append({"type": "text", "text": "this"})
+    previous = {"role": "assistant", "content": "Ready"}
+    request = {"model": "m", "messages": [previous, {"role": "user", "content": content}]}
+
+    body = to_native_request(request, stream=False)
+
+    expected = {"role": "user", "content": "Describe this"}
+    if images:
+        expected["images"] = images
+    assert body["messages"] == [previous, expected]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.org/a", "file:///a", "", "data:image/png;base64,!", "data:image/png,abc"],
+)
+def test_native_image_requires_inline_base64(url):
+    part = {"type": "image_url", "image_url": {"url": url}}
+    request = {"model": "m", "messages": [{"role": "user", "content": [part]}]}
+    with pytest.raises(InvalidRequestError, match="base64") as exc:
+        to_native_request(request, stream=False)
+    assert exc.value.code == "invalid_image_url"
