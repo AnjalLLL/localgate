@@ -4,7 +4,8 @@ Clients point the OpenAI SDK at localgate, and that SDK parses failures out of
 ``{"error": {"message", "type", "code"}}``. FastAPI's default ``{"detail": ...}``
 envelope would surface to those clients as an unhelpful generic error, so every
 error localgate returns is rendered in the OpenAI shape instead (see
-``install_exception_handlers``).
+``install_exception_handlers``). ``/v1/messages`` is there for Anthropic's SDK, so its
+errors have Anthropic's shape.
 """
 
 from __future__ import annotations
@@ -95,6 +96,33 @@ def error_body(message: str, error_type: str, code: str | None = None) -> dict[s
     return {"error": {"message": message, "type": error_type, "code": code}}
 
 
+#: The one route that speaks Anthropic's API.
+MESSAGES_PATH = "/v1/messages"
+#: localgate's error types that Anthropic's API has under the same name.
+_SHARED_TYPES = frozenset(
+    {
+        "invalid_request_error",
+        "authentication_error",
+        "permission_error",
+        "not_found_error",
+        "rate_limit_error",
+    }
+)
+
+
+def _error_body_for(
+    request: Request, message: str, error_type: str, code: str | None = None
+) -> dict[str, Any]:
+    """The error in the shape that the clients of this path read."""
+    if not request.url.path.endswith(MESSAGES_PATH):
+        return error_body(message, error_type, code)
+    if error_type == "service_unavailable":
+        error_type = "overloaded_error"
+    elif error_type not in _SHARED_TYPES:
+        error_type = "api_error"
+    return {"type": "error", "error": {"type": error_type, "message": message}}
+
+
 def describe_backend_failure(exc: Exception, backend_url: str, backend_type: str) -> str:
     """Turns a raw transport exception into something the operator can act on.
 
@@ -136,18 +164,18 @@ def describe_backend_failure(exc: Exception, backend_url: str, backend_type: str
 
 
 def install_exception_handlers(app: FastAPI) -> None:
-    """Renders every error path in the OpenAI envelope so SDK clients can read it."""
+    """Renders every error path in the envelope of its API, so SDK clients can read it."""
 
     @app.exception_handler(LocalgateError)
-    async def _localgate_error(_: Request, exc: LocalgateError) -> JSONResponse:
+    async def _localgate_error(request: Request, exc: LocalgateError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content=error_body(exc.message, exc.error_type, exc.code),
+            content=_error_body_for(request, exc.message, exc.error_type, exc.code),
             headers=exc.headers or None,
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         type_by_status = {
             401: "authentication_error",
             403: "permission_error",
@@ -158,7 +186,8 @@ def install_exception_handlers(app: FastAPI) -> None:
         }
         return JSONResponse(
             status_code=exc.status_code,
-            content=error_body(
+            content=_error_body_for(
+                request,
                 str(exc.detail),
                 type_by_status.get(exc.status_code, "invalid_request_error"),
             ),
@@ -166,13 +195,14 @@ def install_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0] if exc.errors() else {}
         location = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
         message = first.get("msg", "Invalid request")
         return JSONResponse(
             status_code=422,  # starlette is mid-rename between ..._ENTITY and ..._CONTENT
-            content=error_body(
+            content=_error_body_for(
+                request,
                 f"{location}: {message}" if location else message,
                 "invalid_request_error",
                 code="validation_failed",
