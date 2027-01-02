@@ -110,9 +110,16 @@ async def test_a_backend_error_midway_is_reported_in_the_stream_and_billed(
     assert await _billed(app) == [(count_tokens(PROMPT), count_tokens(TEXT))]
 
 
-@pytest.mark.parametrize(("path", "field"), [("completions", "prompt"), ("responses", "input")])
+@pytest.mark.parametrize(
+    ("path", "asked"),
+    [
+        ("completions", {"prompt": PROMPT}),
+        ("responses", {"input": PROMPT}),
+        ("messages", {"messages": [{"role": "user", "content": PROMPT}]}),
+    ],
+)
 async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(
-    app, client, admin_headers, path, field
+    app, client, admin_headers, path, asked
 ):
     """Speaks ASGI directly: httpx's test transport can't hang up midway."""
     # Without a conversation to save: the in-memory database has one connection, and the
@@ -132,7 +139,7 @@ async def test_a_disconnect_stops_the_backend_and_bills_what_was_sent(
             closed.set()
 
     app.state.backend.chat_stream = endless
-    body = json.dumps({"model": "fake-model", field: PROMPT, "stream": True}).encode()
+    body = json.dumps({"model": "fake-model", **asked, "stream": True}).encode()
     incoming = [{"type": "http.request", "body": body, "more_body": False}]
     sent: list[bytes] = []
 

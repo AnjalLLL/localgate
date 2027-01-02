@@ -110,6 +110,9 @@ class CompletionRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     n: int | None = Field(default=None, ge=1)
     echo: bool | None = None
+    best_of: int | None = Field(default=None, ge=1)
+    logprobs: int | float | None = None
+    suffix: str | None = None
 
     def prompts(self) -> list[str]:
         """The prompts to complete, each on its own. Token ids are decoded, because a
@@ -142,6 +145,7 @@ class MessagesRequest(BaseModel):
     model: str | None = None
     messages: list[dict[str, Any]] = Field(..., min_length=1)
     system: str | list[dict[str, Any]] | None = None
+    stream: bool | None = None
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     top_p: float | None = Field(default=None, gt=0.0, le=1.0)

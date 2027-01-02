@@ -1,5 +1,7 @@
 """``/v1/messages``: a text request in Anthropic's format, answered through the chat route."""
 
+import json
+
 import httpx
 import pytest
 
@@ -106,7 +108,6 @@ async def test_a_cut_off_reply_says_so(app, client, headers, finish_reason, stop
 @pytest.mark.parametrize(
     ("sent", "named"),
     [
-        ({"stream": True}, "`stream`"),
         ({"tools": [{"name": "add", "input_schema": {"type": "object"}}]}, "`tools`"),
         ({"stop_sequences": ["END"]}, "`stop_sequences`"),
         ({"thinking": {"type": "enabled", "budget_tokens": 1024}}, "`thinking`"),
@@ -228,3 +229,115 @@ async def test_a_session_id_keeps_the_conversation(client, headers, auth_headers
         ("user", "Hello"),
         ("assistant", "Echo: Hello"),
     ]
+
+
+WORDS = [{"choices": [{"index": 0, "delta": {"content": word}}]} for word in ("Once ", "upon")]
+
+
+async def _events(client, headers, **body):
+    resp = await _create(client, headers, stream=True, **body)
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    events = []
+    for frame in resp.text.removesuffix("\n\n").split("\n\n"):
+        name, data = frame.split("\n")
+        events.append(json.loads(data.removeprefix("data: ")))
+        assert name == f"event: {events[-1]['type']}"
+    return events
+
+
+def _streams(backend, chunks, error=None):
+    """Make ``backend`` stream ``chunks``, then raise ``error`` if there is one."""
+
+    async def chat_stream(_request):
+        for chunk in chunks:
+            yield chunk
+        if error is not None:
+            raise error
+
+    backend.chat_stream = chat_stream
+
+
+async def test_a_stream_has_anthropics_events(app, client, headers):
+    usage = {"prompt_tokens": 1234, "completion_tokens": 56}
+    _streams(app.state.backend, [*WORDS, {"choices": [], "usage": usage}])
+
+    start, *events = await _events(client, headers)
+
+    message = start["message"]
+    assert message.pop("id").startswith("msg_")
+    counts = {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    assert start == {
+        "type": "message_start",
+        "message": {
+            "type": "message",
+            "role": "assistant",
+            "model": "fake-model",
+            "content": [],
+            "stop_reason": None,
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 0, **counts},
+        },
+    }
+    assert events == [
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "text", "text": ""},
+        },
+        *(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": text},
+            }
+            for text in ("Once ", "upon")
+        ),
+        {"type": "content_block_stop", "index": 0},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+            "usage": {"input_tokens": 1234, "output_tokens": 56, **counts},
+        },
+        {"type": "message_stop"},
+    ]
+
+
+async def test_a_cut_off_stream_says_so(app, client, headers):
+    cut = {"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}
+    _streams(app.state.backend, [*WORDS, cut])  # no usage: the counts are localgate's own
+
+    [end] = [e for e in await _events(client, headers) if e["type"] == "message_delta"]
+
+    assert end["delta"]["stop_reason"] == "max_tokens"
+    assert (end["usage"]["input_tokens"], end["usage"]["output_tokens"]) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "error"),
+    [
+        (WORDS, httpx.ReadError("connection reset")),
+        ([*WORDS, {"error": {"message": "out of memory"}}], None),
+        ([*WORDS, {"error": "out of memory"}], None),
+    ],
+)
+async def test_a_backend_error_midway_is_the_last_event(app, client, headers, chunks, error):
+    _streams(app.state.backend, chunks, error)
+
+    events = await _events(client, headers)
+
+    assert [e["type"] for e in events[2:]] == ["content_block_delta"] * 2 + ["error"]
+    assert events[-1]["error"]["type"] == "api_error"
+    assert ("ReadError" if error else "out of memory") in events[-1]["error"]["message"]
+    assert app.state.scheduler.active == 0
+
+
+async def test_a_stream_counts_towards_the_keys_quota(client, admin_headers):
+    created = await client.post(
+        "/admin/keys", headers=admin_headers, json={"name": "limited", "token_quota": 1}
+    )
+    headers = {"x-api-key": created.json()["api_key"]}
+    assert (await _events(client, headers))[-1]["type"] == "message_stop"
+
+    over = await _create(client, headers, stream=True)
+    assert (over.status_code, _error(over)[0]) == (429, "rate_limit_error")

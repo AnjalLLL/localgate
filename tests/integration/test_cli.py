@@ -165,6 +165,22 @@ def test_keys_revoke(env):
     assert after[0]["revoked"] is True
 
 
+def test_revoking_a_key_twice_is_audited_once(env):
+    import json
+
+    assert runner.invoke(app, ["keys", "create", "--name", "doomed"]).exit_code == 0
+    key_id = json.loads(runner.invoke(app, ["keys", "list", "--json"]).stdout)[0]["id"]
+
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+    assert runner.invoke(app, ["keys", "revoke", key_id]).exit_code == 0
+
+    events = json.loads(runner.invoke(app, ["audit", "--json"]).stdout)
+    assert [(e["actor"], e["action"], e["target"]) for e in events] == [
+        ("cli", "key.revoked", key_id),
+        ("cli", "key.created", key_id),
+    ]
+
+
 def test_revoking_an_unknown_key_fails_loudly(env):
     runner.invoke(app, ["db", "upgrade"])
 
@@ -931,3 +947,28 @@ def test_audit_rejects_non_positive_limit(env, limit):
     result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
     assert result.exit_code == 2, result.output
     assert "--limit" in unstyle(result.output + result.stderr)
+
+
+def test_health_json_reports_backends_and_database(env):
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["backends"]
+    assert all("name" in b and isinstance(b["reachable"], bool) for b in payload["backends"])
+    assert payload["database"]["connected"] is True
+    assert payload["database"]["dialect"].startswith("sqlite")
+    assert "✓" not in result.stdout
+
+
+def test_health_json_keeps_nonzero_exit_on_unreachable_backend(env, monkeypatch):
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "ollama")
+    monkeypatch.setenv("LOCALGATE_BACKEND_URL", "http://127.0.0.1:1")
+    runner.invoke(app, ["db", "upgrade"])
+
+    result = runner.invoke(app, ["health", "--json"])
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert all(b["reachable"] is False for b in payload["backends"])
+    assert "unreachable" not in result.stdout

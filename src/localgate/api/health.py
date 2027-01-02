@@ -100,6 +100,11 @@ async def prometheus_metrics(request: Request) -> Response:
     """
     if not request.app.state.settings.metrics_enabled:
         return Response(status_code=404)
+    # Scrape the backend directly: `localgate_backend_up` must reflect the backend's
+    # current state, not whether somebody happened to call /health recently. The
+    # bounded check keeps a hanging backend from hanging the scrape.
+    backend_ok = await _reachable(request.app.state.backend)
+    metrics.backend_up.set(1 if backend_ok else 0)
     return Response(content=metrics.render(), media_type=metrics.CONTENT_TYPE)
 
 

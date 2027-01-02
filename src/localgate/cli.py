@@ -46,7 +46,7 @@ from localgate.core.key_policy import NETWORK_ACCESS, QUOTA_PERIODS, as_utc, is_
 from localgate.core.netinfo import is_loopback_host, share_urls
 from localgate.core.passwords import password_problem
 from localgate.db.engine import current_revision, init_models, make_engine, make_session_factory
-from localgate.db.repositories.keys import APIKeyRepository
+from localgate.db.repositories.keys import APIKeyRepository, RevokeOutcome
 from localgate.db.repositories.usage import UsageRepository
 from localgate.db.repositories.users import UserRepository, normalize_email
 
@@ -399,7 +399,9 @@ def _print_share_box(
 
 
 @app.command()
-def health() -> None:
+def health(
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
+) -> None:
     """Check that the backend(s) and the database are actually reachable."""
     settings = _settings()
     exit_code = 0
@@ -455,6 +457,39 @@ def health() -> None:
         return results, db_error, revision
 
     backend_results, db_error, revision = _run(check())
+    dialect = resolve_database_url(settings).split("://", 1)[0]
+    if any(not ok for ok, _ in backend_results) or db_error is not None:
+        exit_code = 1
+
+    if as_json:
+        names = (
+            [spec.name for spec in settings.backends]
+            if settings.backends
+            else [settings.backend_label]
+        )
+        typer.echo(
+            json.dumps(
+                {
+                    "backends": [
+                        {
+                            "name": name,
+                            "reachable": backend_ok,
+                            "models": models,
+                        }
+                        for name, (backend_ok, models) in zip(names, backend_results, strict=True)
+                    ],
+                    "database": {
+                        "dialect": dialect,
+                        "connected": db_error is None,
+                        "migration": revision,
+                        "error": db_error,
+                    },
+                    "admin_key_is_default": settings.uses_insecure_admin_key,
+                },
+                indent=2,
+            )
+        )
+        raise typer.Exit(code=exit_code)
 
     for (label, _), (backend_ok, models) in zip(targets, backend_results, strict=True):
         if backend_ok:
@@ -469,7 +504,6 @@ def health() -> None:
             )
             exit_code = 1
 
-    dialect = resolve_database_url(settings).split("://", 1)[0]
     if db_error is not None:
         typer.secho(f"✗ database {db_error}", fg=typer.colors.RED)
         exit_code = 1
@@ -1209,7 +1243,9 @@ def _resolve_gateway_url(url: str) -> str:
 
 
 @app.command()
-def whoami() -> None:
+def whoami(
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of text."),
+) -> None:
     """Show usage stats for the currently logged-in gateway key."""
     creds = _read_gateway_creds()
     if creds is None:
@@ -1232,6 +1268,10 @@ def whoami() -> None:
     except httpx.HTTPError as exc:
         typer.secho(f"Could not reach gateway: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=6) from exc
+
+    if as_json:
+        typer.echo(json.dumps({"gateway": base, "usage": data}, indent=2))
+        return
 
     typer.echo(f"Gateway   {base}")
     if data.get("name"):
@@ -2158,14 +2198,16 @@ def keys_revoke(key_id: str = typer.Argument(..., help="The key's id (from `keys
     """Revoke a key. Its usage history is kept."""
     settings = _settings()
 
-    async def revoke(session: Any) -> bool:
+    async def revoke(session: Any) -> RevokeOutcome:
         return await APIKeyRepository(session).revoke(key_id)
 
-    if not _run(_with_session(settings, revoke)):
+    outcome = _run(_with_session(settings, revoke))
+    if outcome == "not_found":
         typer.secho(f"No API key with id {key_id!r}.", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
 
-    _audit_cli(settings, "key.revoked", key_id)
+    if outcome == "revoked":
+        _audit_cli(settings, "key.revoked", key_id)
     typer.secho(f"Revoked {key_id}.", fg=typer.colors.GREEN)
 
 
