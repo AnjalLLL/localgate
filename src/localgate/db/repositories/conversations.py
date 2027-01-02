@@ -103,7 +103,9 @@ class ConversationRepository:
         await self.session.commit()
         return deleted > 0
 
-    async def list_sessions(self, api_key_id: str | None = None, limit: int = 50) -> list[dict]:
+    async def list_sessions(
+        self, api_key_id: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[dict]:
         """Session index for the dashboard: id, message count, last activity."""
         stmt = (
             select(
@@ -112,8 +114,9 @@ class ConversationRepository:
                 func.max(ConversationMessage.created_at).label("last_message_at"),
             )
             .group_by(ConversationMessage.session_id)
-            .order_by(desc("last_message_at"))
+            .order_by(desc("last_message_at"), ConversationMessage.session_id)
             .limit(limit)
+            .offset(offset)
         )
         if api_key_id is not None:
             stmt = stmt.where(ConversationMessage.api_key_id == api_key_id)
