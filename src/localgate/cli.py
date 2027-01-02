@@ -271,8 +271,6 @@ def serve(
         raise typer.Exit(code=2)
     new_admin_key = _ensure_admin_key()
     settings = _settings()
-    # Validate in the parent even when reload/workers create the app in a child.
-    _check_backend_types(settings.backend_type, *(spec.type for spec in settings.backends))
     # Sharing is the point of a gateway, so it's the default — unless the address
     # was chosen explicitly (--host, LOCALGATE_HOST) or --local asks for this machine only.
     sharing = share if share is not None else "host" not in settings.model_fields_set
@@ -306,6 +304,9 @@ def serve(
         typer.echo(f"  sign in at  {dashboard}   (show the key again: localgate admin-key)")
         typer.echo("  Or create an email/password login: localgate users create")
         typer.echo()
+    # Validate in the parent even when reload/workers create the app in a child. Not earlier:
+    # a new admin key is shown only once, above.
+    _check_backend_types(settings.backend_type, *(spec.type for spec in settings.backends))
     tunnel = _start_tunnel(bind_port) if public else None
     public_url = tunnel.url if tunnel is not None else settings.public_url
     if not is_loopback_host(bind_host) or tunnel is not None:
@@ -521,11 +522,9 @@ def health(
                 f"✗ backend  {label} is unreachable",
                 fg=typer.colors.RED,
             )
-            exit_code = 1
 
     if db_error is not None:
         typer.secho(f"✗ database {db_error}", fg=typer.colors.RED)
-        exit_code = 1
     elif revision is None:
         # Connected but never migrated — the server would fix this itself on startup,
         # but saying so beats reporting a healthy database with no tables in it.
@@ -1846,6 +1845,9 @@ def bench_agent(
 
     if json_out is not None and not json_out.parent.is_dir():
         typer.secho(f"Not a directory: {json_out.parent}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    if json_out is not None and json_out.is_dir():
+        typer.secho(f"Is a directory, not a file: {json_out}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
 
     settings = _settings()

@@ -201,7 +201,7 @@ print(message.content[0].text)
 | `temperature` | `0` to `2` |
 | `top_p` | Above `0`, up to `1` |
 | `top_k` | `1` or more |
-| `stop_sequences` | List of strings where generation stops. An empty list counts as not sent |
+| `stop_sequences` | List of strings where generation stops. An empty list counts as not sent, an empty string gives a `422` |
 | `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `message` object. `stop_reason` is `max_tokens` if the token limit cut the text off,
@@ -278,7 +278,7 @@ curl http://localhost:8000/v1/audio/speech \
 | `voice` | Optional Piper voice name (for example `en_US-lessac-medium`). OpenAI voice names without a hyphen (such as `alloy`) fall back to `LOCALGATE_VOICE_TTS_VOICE` |
 | `model` | Optional. Accepted for OpenAI SDK compatibility |
 | `response_format` | Optional. Only `wav` is supported; any other value returns `400` (`unsupported_format`) |
-| `speed` | Optional. Speech speed from `0.25` to `4.0` (default `1.0`); values outside that range return `422` |
+| `speed` | Optional. Speech speed from `0.25` to `4.0` (default `1.0`, the voice's own speed); values outside that range return `422` |
 
 Returns `audio/wav` bytes with `Cache-Control: no-store`. If the requested voice is not installed
 and `LOCALGATE_VOICE_AUTO_DOWNLOAD=true`, Piper downloads it on first use.

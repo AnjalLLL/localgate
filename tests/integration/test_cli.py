@@ -134,6 +134,30 @@ def test_bench_rejects_missing_json_directory_before_running(env, monkeypatch):
     assert "missing-folder" in result.stderr
 
 
+def test_bench_rejects_a_directory_as_the_json_file_before_running(env, monkeypatch, tmp_path):
+    run_bench = mock.AsyncMock(return_value=[])
+    monkeypatch.setattr("localgate.agent.bench.run_bench", run_bench)
+
+    result = runner.invoke(app, ["bench", "agent", "--json", str(tmp_path)])
+
+    run_bench.assert_not_awaited()
+    assert result.exit_code == 2
+    assert "Is a directory" in result.stderr
+
+
+def test_a_new_admin_key_is_shown_even_if_the_backend_type_is_wrong(env, monkeypatch):
+    monkeypatch.delenv("LOCALGATE_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("LOCALGATE_BACKEND_TYPE", "olama")
+    monkeypatch.setattr("uvicorn.run", mock.Mock())
+
+    result = runner.invoke(app, ["serve", "--local"])
+
+    assert result.exit_code == 2
+    assert "Unknown backend_type 'olama'" in result.stderr
+    saved = runner.invoke(app, ["admin-key"]).stdout.split()[0]
+    assert f"admin key   {saved}" in result.stdout
+
+
 def test_voice_say_reports_missing_output_directory(env, monkeypatch):
     monkeypatch.setattr("localgate.voice.tts.PiperTTS.synthesize_sync", lambda *args: b"audio")
 
