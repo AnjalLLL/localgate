@@ -19,7 +19,8 @@ hold a bearer token per target. None of them expose prompts or key material.
 ## Errors
 
 Every error — including validation failures and rate limits — comes back in the OpenAI
-envelope, so the OpenAI SDK can parse it. Only [`/v1/messages`](#post-v1messages) uses Anthropic's:
+envelope, so the OpenAI SDK can parse it. Only [`/v1/messages`](#post-v1messages) and
+[`/v1/messages/count_tokens`](#post-v1messagescount_tokens) use Anthropic's:
 
 ```json
 {
@@ -225,6 +226,31 @@ Errors have the statuses of the [table above](#errors) and Anthropic's shape:
 ```
 
 `backend_error` is `api_error` here, and `service_unavailable` is `overloaded_error`. There is no `code`.
+
+---
+
+## `POST /v1/messages/count_tokens`
+
+Counts the input tokens of a message without running the model, for example to check if a text still
+fits. It takes the fields of [`POST /v1/messages`](#post-v1messages), and refuses the same ones.
+
+```python
+count = client.messages.count_tokens(
+    model="llama3", messages=[{"role": "user", "content": "Hello"}]
+)
+print(count.input_tokens)
+```
+
+```json
+{"input_tokens": 1}
+```
+
+The number is an estimate: it is localgate's own count, the same as in `message_start`, and each
+model splits text a little differently. Leave some room when you compare it with a model's limit.
+Text that memory would add with `X-Session-ID` is not in it.
+
+The request counts towards the key's requests per minute, but adds no tokens to its usage. A key that
+may not use the model, or has used up its token quota, is refused as on `/v1/messages`.
 
 ---
 
