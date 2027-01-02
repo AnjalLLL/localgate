@@ -27,3 +27,25 @@ async def test_the_backends_finish_reason_is_returned(app, client, auth_headers,
     assert resp.status_code == 200
     [choice] = resp.json()["choices"]
     assert choice == {"index": 0, "text": "Once upon", "finish_reason": returned}
+
+
+@pytest.mark.parametrize(("extra", "field"), [({"n": 3}, "n"), ({"echo": True}, "echo")])
+async def test_unsupported_parameters_are_refused(app, client, auth_headers, extra, field):
+    response = await client.post(
+        "/v1/completions",
+        headers=auth_headers,
+        json={"prompt": "hello", **extra},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "unsupported_parameter"
+    assert field in response.json()["error"]["message"]
+    assert app.state.backend.calls == []
+
+
+async def test_noop_parameters_are_accepted(app, client, auth_headers):
+    response = await client.post(
+        "/v1/completions", headers=auth_headers, json={"prompt": "hello", "n": 1, "echo": False}
+    )
+    assert response.status_code == 200
+    assert "n" not in app.state.backend.calls[-1]
+    assert "echo" not in app.state.backend.calls[-1]

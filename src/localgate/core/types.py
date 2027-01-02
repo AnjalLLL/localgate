@@ -109,6 +109,9 @@ class CompletionRequest(BaseModel):
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 
+    n: int = Field(default=1, ge=1)
+    echo: bool = False
+
     def prompts(self) -> list[str]:
         """The prompts to complete, each on its own. Token ids are decoded, because a
         local model has its own tokenizer and couldn't use them: a flat list of ids is

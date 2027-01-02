@@ -63,6 +63,12 @@ async def create_completion(
     settings = request.app.state.settings
     model = settings.resolve_model(body.model)
     await enforce_key_access(api_key, body.model, model, session)
+    if body.n != 1:
+        raise InvalidRequestError("`n` must be 1 on /v1/completions.", code="unsupported_parameter")
+    if body.echo:
+        raise InvalidRequestError(
+            "`echo` is not supported on /v1/completions.", code="unsupported_parameter"
+        )
     prompts = body.prompts()
     if not prompts:
         raise InvalidRequestError("`prompt` is an empty list. Send at least one prompt.")
@@ -72,7 +78,7 @@ async def create_completion(
             'request, or leave out "stream".'
         )
 
-    payload = body.model_dump(exclude_none=True, exclude={"prompt", "stream"})
+    payload = body.model_dump(exclude_none=True, exclude={"prompt", "stream", "n", "echo"})
     payload |= {"model": model, "messages": _as_chat(prompts[0]), "stream": body.stream}
     clamp_max_tokens(api_key, payload)
     targets = await request.app.state.pool.route(model)
