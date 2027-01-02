@@ -13,7 +13,6 @@ from localgate.core import key_vault
 from localgate.core.auth import generate_key, hash_key, key_prefix
 from localgate.db.models import APIKey
 
-
 #: What a revoke attempt did: only "revoked" is a real change worth auditing.
 RevokeOutcome = Literal["revoked", "already_revoked", "not_found"]
 
