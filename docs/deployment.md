@@ -175,7 +175,7 @@ whatever your users will tolerate.
 2. Add Prometheus as a Grafana data source. Match its scrape interval to the
    Prometheus job so Grafana can calculate `$__rate_interval`.
 3. Under **Dashboards → New → Import dashboard**, upload
-   [grafana-dashboard.json](../examples/grafana-dashboard.json). Select your
+   [grafana-dashboard.json](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json). Select your
    Prometheus data source in the dashboard's **Data source** dropdown.
 
 Request panels exclude `/metrics`. **Backend health** reflects the last

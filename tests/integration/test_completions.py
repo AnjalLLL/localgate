@@ -42,9 +42,10 @@ async def test_unsupported_parameters_are_refused(app, client, auth_headers, ext
     assert app.state.backend.calls == []
 
 
-async def test_noop_parameters_are_accepted(app, client, auth_headers):
+@pytest.mark.parametrize("unused", [{"n": 1, "echo": False}, {"n": None, "echo": None}])
+async def test_noop_parameters_are_accepted(app, client, auth_headers, unused):
     response = await client.post(
-        "/v1/completions", headers=auth_headers, json={"prompt": "hello", "n": 1, "echo": False}
+        "/v1/completions", headers=auth_headers, json={"prompt": "hello", **unused}
     )
     assert response.status_code == 200
     assert "n" not in app.state.backend.calls[-1]

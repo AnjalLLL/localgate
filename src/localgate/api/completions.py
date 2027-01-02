@@ -63,7 +63,7 @@ async def create_completion(
     settings = request.app.state.settings
     model = settings.resolve_model(body.model)
     await enforce_key_access(api_key, body.model, model, session)
-    if body.n != 1:
+    if body.n not in (None, 1):
         raise InvalidRequestError("`n` must be 1 on /v1/completions.", code="unsupported_parameter")
     if body.echo:
         raise InvalidRequestError(

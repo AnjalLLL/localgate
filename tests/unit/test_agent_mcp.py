@@ -102,7 +102,7 @@ def test_load_mcp_servers_skips_entries_with_both_or_neither(tmp_path):
     assert servers == [McpServerConfig(name="ok", url="http://x/mcp", headers={"B": "two"})]
 
 
-def test_load_mcp_servers_skips_headers_with_trailing_space_or_line_break(tmp_path, monkeypatch):
+def test_load_mcp_servers_skips_headers_httpx_would_print(tmp_path, monkeypatch):
     import json
 
     import localgate.agent.mcp as mcp_mod
@@ -121,6 +121,8 @@ def test_load_mcp_servers_skips_headers_with_trailing_space_or_line_break(tmp_pa
             "headers": {"X-Api-Key": "Bearer SECRET-2" + chr(10)},
         },
         {"name": "tab", "url": "http://x/mcp", "headers": {"X-Key": "SECRET-3" + chr(9)}},
+        {"name": "leading", "url": "http://x/mcp", "headers": {"X-Lead": " Bearer SECRET-4"}},
+        {"name": "null", "url": "http://x/mcp", "headers": {"X-Null": "SECRET-5" + chr(0)}},
         {"name": "ok", "url": "http://x/mcp", "headers": {"Authorization": "Bearer good"}},
     ]
     path = tmp_path / "mcp_servers.json"
@@ -130,7 +132,7 @@ def test_load_mcp_servers_skips_headers_with_trailing_space_or_line_break(tmp_pa
         McpServerConfig(name="ok", url="http://x/mcp", headers={"Authorization": "Bearer good"})
     ]
     headers = [kw["header"] for _, kw in warnings]
-    assert headers == ["Authorization", "X-Api-Key", "X-Key"]
+    assert headers == ["Authorization", "X-Api-Key", "X-Key", "X-Lead", "X-Null"]
     assert all(event == "mcp_server_config_skipped" for event, _ in warnings)
     assert "SECRET" not in repr(warnings)
 

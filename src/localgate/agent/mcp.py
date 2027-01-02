@@ -79,18 +79,12 @@ class McpServerConfig:
 def _bad_header(headers: dict[str, str]) -> str | None:
     """Return the name of the first header httpx would reject, or None.
 
-    A value with a line break or a trailing space (common after a paste) makes
-    httpx raise `LocalProtocolError` with the value in the message, so such a
-    server is skipped before it can be connected.
+    A value with a control character, or with a space at either end (common after a
+    paste), makes httpx raise `LocalProtocolError` with the value in the message, so
+    such a server is skipped before it can be connected.
     """
     for key, value in headers.items():
-        if (
-            "\r" in key
-            or "\n" in key
-            or "\r" in value
-            or "\n" in value
-            or value != value.rstrip(" \t")
-        ):
+        if value != value.strip() or any(ord(c) < 32 and c != "\t" for c in key + value):
             return key
     return None
 

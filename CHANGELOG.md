@@ -15,11 +15,27 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `POST /v1/messages`, a first version of Anthropic's Messages API for text: `messages`, `system`,
   `max_tokens`, `temperature` and `top_p`. Streaming, tools and anything else give a 400 that names it.
 - Client routes also accept the API key in the `x-api-key` header.
+- Images in chat messages reach vision models on Ollama. They must be sent as base64 (`data:` URLs);
+  a web address gives a 400, because localgate doesn't download it.
+- MCP servers in `~/.config/localgate/mcp_servers.json` can now be Streamable HTTP endpoints
+  (`{"name": ..., "url": ..., "headers": ...}`) as well as local commands; header values are
+  never logged, and an entry with both or neither of `command` and `url` is skipped with a warning.
+- `GET /v1/conversations` has an `offset`, to read more than one page.
+- `POST /v1/responses` supports `top_p`, and `text` with the plain text format.
+- A [Grafana dashboard](https://github.com/AnjalLLL/localgate/blob/main/examples/grafana-dashboard.json)
+  for the Prometheus metrics.
 
 ### Fixed
 
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.
 - `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
+- `top_k`, `min_p` and `repeat_penalty` are no longer dropped on Ollama. Values in `options` win.
+- `POST /v1/completions` refuses `n` above 1 and `"echo": true` with a 400 instead of ignoring them.
+- Error messages no longer contain "Value error,".
+- `localgate users passwd` checks that the account exists before it asks for a password.
+- `localgate serve --port` and `localgate service install --port` accept only 1 to 65535,
+  and `localgate audit --limit` accepts only 1 or more. Other values exit with code 2
+  before anything starts.
 
 ## [1.6.0] — 2026-12-30
 
