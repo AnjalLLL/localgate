@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `POST /v1/responses` supports `input_image` parts (`image_url`) alongside text, both streamed and non-streamed, rejecting `file_id` (no file storage) and remote URLs on Ollama with HTTP 400 before streaming starts.
 - `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`). The default, `1.0`, is the voice's
   own speed. Values outside the range return `422`.
 - `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.

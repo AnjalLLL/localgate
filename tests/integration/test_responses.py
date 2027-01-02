@@ -102,8 +102,8 @@ async def test_a_cut_off_reply_is_incomplete(
         ({"text": {"format": {"type": "text"}, "verbosity": "low"}}, "`text`"),
         ({"input": [{"type": "function_call_output", "output": "4"}]}, "'function_call_output'"),
         (
-            {"input": [{"role": "user", "content": [{"type": "input_image", "image_url": "x"}]}]},
-            "'input_image'",
+            {"input": [{"role": "user", "content": [{"type": "input_file", "file_id": "f1"}]}]},
+            "'input_file'",
         ),
     ],
 )
@@ -337,3 +337,122 @@ async def test_noop_defaults_and_ignored_fields_are_accepted(
     events = await _events(client, auth_headers, **extras)
     assert events[0]["response"]["metadata"] == meta
     assert events[-1]["response"]["metadata"] == meta
+
+
+async def test_input_images_work_and_preserve_order(app, client, auth_headers):
+    data_uri = "data:image/png;base64,iVBORw0KGgo="
+    payload = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "Before"},
+                {"type": "input_image", "image_url": data_uri, "detail": "high", "file_id": None},
+                {"type": "input_text", "text": "After"},
+            ],
+        }
+    ]
+    expected_parts = [
+        {"type": "text", "text": "Before"},
+        {"type": "image_url", "image_url": {"url": data_uri, "detail": "high"}},
+        {"type": "text", "text": "After"},
+    ]
+
+    resp = await _respond(client, auth_headers, input=payload)
+    assert resp.status_code == 200, resp.text
+    assert app.state.backend.calls[-1]["messages"] == [{"role": "user", "content": expected_parts}]
+
+    _streams(app.state.backend, [*WORDS])
+    events = await _events(client, auth_headers, input=payload)
+    assert events[-1]["type"] == "response.completed"
+    assert app.state.backend.calls[-1]["messages"] == [{"role": "user", "content": expected_parts}]
+
+
+async def test_text_only_input_list_stays_plain_string(app, client, auth_headers):
+    resp = await _respond(
+        client,
+        auth_headers,
+        input=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "One"},
+                    {"type": "input_text", "text": "two"},
+                ],
+            }
+        ],
+    )
+    assert resp.status_code == 200, resp.text
+    assert app.state.backend.calls[-1]["messages"] == [{"role": "user", "content": "One two"}]
+
+
+@pytest.mark.parametrize(
+    ("part", "expected_code", "expected_text"),
+    [
+        (
+            {"type": "input_image", "file_id": "file_123"},
+            "unsupported_parameter",
+            "file storage",
+        ),
+        (
+            {"type": "input_image"},
+            None,
+            "image_url",
+        ),
+        (
+            {"type": "input_image", "image_url": "   "},
+            None,
+            "image_url",
+        ),
+        (
+            {"type": "input_image", "image_url": "data:image/png;base64,AAA", "detail": 123},
+            None,
+            "detail",
+        ),
+    ],
+)
+async def test_input_image_validation_errors(
+    app, client, auth_headers, part, expected_code, expected_text
+):
+    resp = await _respond(client, auth_headers, input=[{"role": "user", "content": [part]}])
+    assert resp.status_code == 400, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == expected_code
+    assert expected_text in error["message"]
+    assert app.state.backend.calls == []
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_input_image_remote_url_on_ollama_returns_400_before_streaming(
+    app, client, auth_headers, monkeypatch, stream
+):
+    from localgate.backends.ollama import OllamaBackend
+
+    backend = OllamaBackend("http://test")
+    monkeypatch.setattr(app.state.pool.primary, "backend", backend)
+
+    async def unexpected_request(*args, **kwargs):
+        pytest.fail("Rejected images must not reach Ollama")
+
+    monkeypatch.setattr(backend._client, "send", unexpected_request)
+    try:
+        resp = await client.post(
+            "/v1/responses",
+            headers=auth_headers,
+            json={
+                "model": "m",
+                "input": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "input_image", "image_url": "https://example.org/photo.png"}
+                        ],
+                    }
+                ],
+                "stream": stream,
+            },
+        )
+    finally:
+        await backend.aclose()
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["code"] == "invalid_image_url"
