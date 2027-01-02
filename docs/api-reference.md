@@ -9,7 +9,7 @@ Two credentials, two audiences:
 
 | Surface | Header | Credential |
 |---|---|---|
-| `/v1/*` — client routes | `Authorization: Bearer <api-key>` | A key from `localgate keys create` |
+| `/v1/*` — client routes | `Authorization: Bearer <api-key>`, or `x-api-key: <api-key>` | A key from `localgate keys create` |
 | `/admin/*` — admin routes | `X-Admin-Key: <admin-key>` | `LOCALGATE_ADMIN_KEY` |
 
 `/health`, `/health/live` and `/metrics` are deliberately open: a readiness probe that
@@ -19,7 +19,7 @@ hold a bearer token per target. None of them expose prompts or key material.
 ## Errors
 
 Every error — including validation failures and rate limits — comes back in the OpenAI
-envelope, so the OpenAI SDK can parse it:
+envelope, so the OpenAI SDK can parse it. Only [`/v1/messages`](#post-v1messages) uses Anthropic's:
 
 ```json
 {
@@ -158,6 +158,53 @@ as `response.created` and `response.output_text.delta`. The last event is `respo
 Only text is supported so far. Any other field, such as `tools` or `previous_response_id`, gives a 400 with the code `unsupported_parameter` that names it, and so does
 an image, a file or a tool call in `input`. Fields that are `null`, `false` or empty count as not
 sent. Replies can't be fetched again later, so `"store": true` is refused too.
+
+---
+
+## `POST /v1/messages`
+
+Anthropic's Messages API, for tools that only speak that. As on `/v1/responses`, the request is
+answered as a chat, so the key's limits, failover, the cache, usage and memory (`X-Session-ID`) work
+as for `POST /v1/chat/completions`.
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="lg_...")  # without /v1
+message = client.messages.create(
+    model="llama3",
+    max_tokens=200,
+    system="Answer in one sentence.",
+    messages=[{"role": "user", "content": "Why is the sky blue?"}],
+)
+print(message.content[0].text)
+```
+
+| Field | Notes |
+|---|---|
+| `model` | As for chat, aliases included |
+| `messages` | Required. The roles are `user` and `assistant`. The content is a string or a list of `text` blocks, which are joined with an empty line between them |
+| `system` | A string or a list of `text` blocks, sent as the first system message |
+| `max_tokens` | Optional here. The key's own `max_tokens` cap still applies |
+| `temperature` | `0` to `2` |
+| `top_p` | Above `0`, up to `1` |
+
+The reply is a `message` object. `stop_reason` is `max_tokens` if the token limit cut the text off,
+otherwise `end_turn`. `usage` has `input_tokens` and `output_tokens`; the two counts for Anthropic's
+prompt cache are always `0`.
+
+Only text in one piece is supported so far. Any other field, such as `stream`, `tools` or
+`stop_sequences`, gives a 400 that names it, and so does an image or a tool call in `messages`. Fields
+that are `null`, `false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and
+`cache_control` are ignored.
+
+Errors have the statuses of the [table above](#errors) and Anthropic's shape:
+
+```json
+{"type": "error", "error": {"type": "not_found_error", "message": "..."}}
+```
+
+`backend_error` is `api_error` here, and `service_unavailable` is `overloaded_error`. There is no `code`.
 
 ---
 

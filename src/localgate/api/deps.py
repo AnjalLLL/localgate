@@ -10,7 +10,7 @@ import time
 from collections.abc import AsyncIterator
 
 from fastapi import Depends, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from localgate.core import metrics
@@ -25,6 +25,10 @@ from localgate.db.repositories.keys import APIKeyRepository
 # in the OpenAI error envelope, rather than FastAPI's {"detail": "Not authenticated"}
 # — which the OpenAI SDK cannot parse.
 bearer_scheme = HTTPBearer(auto_error=False, description="Your localgate API key")
+# Anthropic's SDK sends its key in this header, not as a bearer token.
+x_api_key_scheme = APIKeyHeader(
+    name="x-api-key", auto_error=False, description="Your localgate API key"
+)
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -36,17 +40,20 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 async def require_api_key(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_api_key: str | None = Depends(x_api_key_scheme),
     session: AsyncSession = Depends(get_session),
 ) -> APIKey:
-    """Resolve the bearer token to an active API key, or reject the request."""
-    if credentials is None or not credentials.credentials:
+    """Resolve the bearer token, or else the ``x-api-key`` header, to an active API key,
+    or reject the request."""
+    raw_key = (credentials.credentials if credentials else None) or x_api_key
+    if not raw_key:
         raise AuthenticationError(
-            "Missing API key. Pass it as: Authorization: Bearer <api-key>",
+            "Missing API key. Pass it as: Authorization: Bearer <api-key>, or x-api-key: <api-key>",
             code="missing_api_key",
         )
 
     repo = APIKeyRepository(session)
-    key = await repo.get_by_raw_key(credentials.credentials)
+    key = await repo.get_by_raw_key(raw_key)
     if key is None:
         raise AuthenticationError(
             "Invalid or revoked API key. Create one with `localgate keys create`.",
