@@ -24,7 +24,7 @@ from localgate import __version__
 from localgate.backends import available_backends
 from localgate.config import Settings, load_settings
 from localgate.core.backend_pool import BackendPool
-from localgate.core.cache import PromptCache
+from localgate.core.cache import PromptCache, RedisPromptCache
 from localgate.core.db_config_store import (
     _default_config_path,
     is_database_established,
@@ -47,7 +47,8 @@ The gateway adds key management, per-key rate limiting, token accounting, and
 RAG-backed memory that extends a small model's effective context well past its native
 window.
 
-**Authentication.** Client routes (`/v1/*`) take `Authorization: Bearer <api-key>`.
+**Authentication.** Client routes (`/v1/*`) take `Authorization: Bearer <api-key>`
+or `x-api-key: <api-key>`.
 Admin routes (`/admin/*`) take `X-Admin-Key: <admin-key>`.
 """
 
@@ -253,9 +254,13 @@ def create_app(
         initial_tunnel = getattr(app.state, "initial_tunnel", None)
         if initial_tunnel is not None:
             app.state.tunnel.adopt(initial_tunnel)
-        app.state.cache = PromptCache(
-            max_entries=settings.cache_max_entries, ttl_seconds=settings.cache_ttl_seconds
-        )
+        if settings.cache_enabled and settings.redis_url:
+            app.state.cache = RedisPromptCache(settings.redis_url, settings.cache_ttl_seconds)
+            shared.append(app.state.cache)
+        else:
+            app.state.cache = PromptCache(
+                max_entries=settings.cache_max_entries, ttl_seconds=settings.cache_ttl_seconds
+            )
 
         advertisement = await _advertise(settings, logger) if settings.discovery_enabled else None
 
@@ -334,6 +339,7 @@ def create_app(
         export,
         health,
         keys,
+        messages,
         models,
         responses,
         share,
@@ -346,6 +352,7 @@ def create_app(
     app.include_router(audio.router)
     app.include_router(completions.router)
     app.include_router(responses.router)
+    app.include_router(messages.router)
     app.include_router(embeddings.router)
     app.include_router(models.router)
     app.include_router(conversations.router)

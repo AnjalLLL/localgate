@@ -130,6 +130,20 @@ class ResponsesRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 
 
+class MessagesRequest(BaseModel):
+    """Body of ``POST /v1/messages``. As for :class:`ResponsesRequest`, extras are allowed
+    only so that the route can refuse them by name."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = None
+    messages: list[dict[str, Any]] = Field(..., min_length=1)
+    system: str | list[dict[str, Any]] | None = None
+    max_tokens: int | None = Field(default=None, gt=0)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
+
+
 class EmbeddingsRequest(BaseModel):
     """Body of ``POST /v1/embeddings``."""
 

@@ -36,6 +36,11 @@ curl -s "$BASE/v1/responses" \
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d "{\"model\":\"$MODEL\",\"input\":\"Say hello in French\"}"
 
+echo; echo "### Messages (Anthropic's API, text only)"
+curl -s "$BASE/v1/messages" \
+  -H "x-api-key: $KEY" -H "Content-Type: application/json" \
+  -d "{\"model\":\"$MODEL\",\"max_tokens\":100,\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in French\"}]}"
+
 echo; echo "### Chat with memory — teach it something..."
 curl -s "$BASE/v1/chat/completions" \
   -H "Authorization: Bearer $KEY" -H "X-Session-ID: curl-demo" \

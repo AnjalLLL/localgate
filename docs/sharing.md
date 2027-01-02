@@ -184,7 +184,8 @@ own queue. `/v1/models` lists everything; `/health` and the dashboard show each 
 
 One `localgate serve` process is the right choice on a GPU box. If you run several
 (`--workers N`), set `LOCALGATE_REDIS_URL` (and `pip install 'localgate[redis]'`) so rate
-limits and per-key concurrency hold across them. The GPU queue itself is per process.
+limits and per-key concurrency hold across them, and so they share the
+[prompt cache](configuration.md#prompt-cache) if it is on. The GPU queue itself is per process.
 
 ## 10. Privacy
 

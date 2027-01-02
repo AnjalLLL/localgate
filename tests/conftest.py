@@ -19,6 +19,7 @@ into a loud failure instead.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 
@@ -122,3 +123,21 @@ async def db_session(app, client):
     """
     async with app.state.session_factory() as session:
         yield session
+
+
+#: Read here, before the fixture above clears the environment.
+_REDIS_URL = os.environ.get("LOCALGATE_TEST_REDIS_URL", "redis://localhost:6379/15")
+
+
+@pytest.fixture
+async def redis_url() -> str:
+    """The Redis of the shared limits and the shared cache; skips the test without one."""
+    redis = pytest.importorskip("redis.asyncio")
+    client = redis.from_url(_REDIS_URL)
+    try:
+        await asyncio.wait_for(client.ping(), 1)
+    except Exception:  # noqa: BLE001
+        pytest.skip("no Redis reachable")
+    finally:
+        await client.aclose()
+    return _REDIS_URL

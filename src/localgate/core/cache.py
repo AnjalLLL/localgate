@@ -1,4 +1,4 @@
-"""In-process prompt cache.
+"""The prompt cache: in this process, or shared by every worker through Redis.
 
 An identical prompt sent twice costs a full inference pass the second time, which
 on CPU-hosted local models is measured in seconds. Caching the response makes the
@@ -15,9 +15,9 @@ Two design points worth stating plainly:
   returns the first one twice. That is a real semantic change, which is why the
   cache is opt-in (``LOCALGATE_CACHE_ENABLED=true``) rather than on by default.
 
-Entries are held in this process only. Running multiple workers means multiple
-independent caches — correct, just less effective. A shared cache would need Redis
-behind the same ``get``/``set`` interface.
+``PromptCache`` holds its entries in this process, so several workers have as many
+independent caches: correct, just less effective. With ``LOCALGATE_REDIS_URL`` set,
+``RedisPromptCache`` takes its place and they share one.
 """
 
 from __future__ import annotations
@@ -27,6 +27,14 @@ import json
 import time
 from collections import OrderedDict
 from typing import Any
+
+from localgate.core.logging import get_logger
+from localgate.core.shared_limits import redis_client
+
+logger = get_logger("localgate")
+
+#: Longest wait for Redis, in seconds. A cache slower than that saves nothing.
+_REDIS_TIMEOUT = 1.0
 
 
 def cache_key(payload: dict[str, Any]) -> str:
@@ -52,7 +60,7 @@ class PromptCache:
         self.hits = 0
         self.misses = 0
 
-    def get(self, key: str) -> dict[str, Any] | None:
+    async def get(self, key: str) -> dict[str, Any] | None:
         entry = self._entries.get(key)
         if entry is None:
             self.misses += 1
@@ -68,7 +76,7 @@ class PromptCache:
         self.hits += 1
         return value
 
-    def set(self, key: str, value: dict[str, Any]) -> None:
+    async def set(self, key: str, value: dict[str, Any]) -> None:
         self._entries[key] = (time.monotonic(), value)
         self._entries.move_to_end(key)
         while len(self._entries) > self.max_entries:
@@ -80,12 +88,72 @@ class PromptCache:
         self.misses = 0
 
     def stats(self) -> dict[str, int | float]:
-        looked_up = self.hits + self.misses
         return {
             "entries": len(self._entries),
             "max_entries": self.max_entries,
             "ttl_seconds": self.ttl_seconds,
             "hits": self.hits,
             "misses": self.misses,
-            "hit_rate": round(self.hits / looked_up, 4) if looked_up else 0.0,
+            "hit_rate": _hit_rate(self.hits, self.misses),
         }
+
+
+class RedisPromptCache:
+    """The same cache kept in Redis, where every worker finds it.
+
+    Redis expires the entries, and its own ``maxmemory`` bounds them. The cache only ever
+    saves work, so a Redis that is down, slow or full makes a miss, never an error.
+    """
+
+    def __init__(self, url: str, ttl_seconds: int = 300, prefix: str = "localgate:cache:") -> None:
+        from redis.asyncio.retry import Retry  # noqa: PLC0415 — an optional extra
+        from redis.backoff import NoBackoff  # noqa: PLC0415
+
+        self.redis = redis_client(
+            url,
+            socket_timeout=_REDIS_TIMEOUT,
+            socket_connect_timeout=_REDIS_TIMEOUT,
+            retry=Retry(NoBackoff(), 0),
+        )
+        self.ttl_seconds = ttl_seconds
+        self.prefix = prefix
+        self.hits = 0
+        self.misses = 0
+
+    async def get(self, key: str) -> dict[str, Any] | None:
+        value: dict[str, Any] | None = None
+        try:
+            stored = await self.redis.get(self.prefix + key)
+            if stored is not None:
+                value = json.loads(stored)
+        except Exception as exc:  # noqa: BLE001 — the request goes on without the cache
+            logger.warning("cache_unavailable", error=str(exc))
+        if value is None:
+            self.misses += 1
+        else:
+            self.hits += 1
+        return value
+
+    async def set(self, key: str, value: dict[str, Any]) -> None:
+        try:
+            # ``ex=None`` keeps the entry until Redis evicts it.
+            await self.redis.set(self.prefix + key, json.dumps(value), ex=self.ttl_seconds or None)
+        except Exception as exc:  # noqa: BLE001 — the reply is already there
+            logger.warning("cache_unavailable", error=str(exc))
+
+    def stats(self) -> dict[str, int | float]:
+        """Lookups of this worker. How many entries there are, only Redis knows."""
+        return {
+            "shared": True,
+            "ttl_seconds": self.ttl_seconds,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": _hit_rate(self.hits, self.misses),
+        }
+
+    async def aclose(self) -> None:
+        await self.redis.aclose()
+
+
+def _hit_rate(hits: int, misses: int) -> float:
+    return round(hits / (hits + misses), 4) if hits + misses else 0.0
