@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `POST /v1/audio/speech` supports `speed` (`0.25` to `4.0`, default `1.0`), mapped to
+  Piper's `length_scale` (`1 / speed`) in both the Python and executable paths. Values
+  outside the range return `422`.
+- `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
+- `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
+
+### Fixed
+
+- Revoking an already-revoked API key no longer adds another `key.revoked` entry to the audit log, from either the API or `localgate keys revoke`. The repeat revoke still succeeds; an unknown id still fails.
+- `/metrics` checks the backend itself, so `localgate_backend_up` is right after a restart and when
+  a backend goes down, without a call to `/health`. A backend that hangs counts as down after 3 seconds.
+- `POST /v1/completions` refuses `best_of` above 1, `logprobs` and `suffix` with a 400 instead of
+  ignoring them.
+
 ## [1.7.0] — 2027-01-02
 
 ### Added

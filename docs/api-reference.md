@@ -121,8 +121,13 @@ the backend. An id that doesn't exist in `cl100k_base` gives a 400. Ids from ano
 decode to the wrong text without an error, so send plain text if your client uses one.
 
 An empty list gives a 400, and so does `"stream": true` with more than one prompt.
-`n` greater than 1 and `echo: true` return 400 with `unsupported_parameter`;
-`n: 1` and `echo: false` are accepted.
+If `n` or `best_of` exceeds 1, `echo` is true, `logprobs` is any number (including 0),
+or `suffix` is a non-empty string, the endpoint returns HTTP 400 before calling the backend.
+The error names the field and has code `unsupported_parameter`.
+
+Clients can omit these fields or send `null` for any of them. The endpoint also accepts
+`"n": 1`, `"echo": false`, `"best_of": 1`, and `"suffix": ""`. It strips these defaults
+before forwarding the request.
 
 ---
 
@@ -192,15 +197,20 @@ print(message.content[0].text)
 | `max_tokens` | Optional here. The key's own `max_tokens` cap still applies |
 | `temperature` | `0` to `2` |
 | `top_p` | Above `0`, up to `1` |
+| `stream` | `true` sends the reply as events while it is generated |
 
 The reply is a `message` object. `stop_reason` is `max_tokens` if the token limit cut the text off,
 otherwise `end_turn`. `usage` has `input_tokens` and `output_tokens`; the two counts for Anthropic's
 prompt cache are always `0`.
 
-Only text in one piece is supported so far. Any other field, such as `stream`, `tools` or
-`stop_sequences`, gives a 400 that names it, and so does an image or a tool call in `messages`. Fields
-that are `null`, `false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and
-`cache_control` are ignored.
+With `"stream": true` the reply arrives as Server-Sent Events with the names and the order of
+Anthropic's API, from `message_start` to `message_stop`. The `input_tokens` in `message_start` are
+localgate's own count; `message_delta`, near the end, has the backend's. When the backend fails
+midway, the last event is `error`, and there is no `message_stop`.
+
+Only text is supported so far. Any other field, such as `tools` or `stop_sequences`, gives a 400
+that names it, and so does an image or a tool call in `messages`. Fields that are `null`,
+`false`, empty or `{"type": "disabled"}` count as not sent. `metadata` and `cache_control` are ignored.
 
 Errors have the statuses of the [table above](#errors) and Anthropic's shape:
 
@@ -262,6 +272,7 @@ curl http://localhost:8000/v1/audio/speech \
 | `voice` | Optional Piper voice name (for example `en_US-lessac-medium`). OpenAI voice names without a hyphen (such as `alloy`) fall back to `LOCALGATE_VOICE_TTS_VOICE` |
 | `model` | Optional. Accepted for OpenAI SDK compatibility |
 | `response_format` | Optional. Only `wav` is supported; any other value returns `400` (`unsupported_format`) |
+| `speed` | Optional. Speech speed from `0.25` to `4.0` (default `1.0`); values outside that range return `422` |
 
 Returns `audio/wav` bytes with `Cache-Control: no-store`. If the requested voice is not installed
 and `LOCALGATE_VOICE_AUTO_DOWNLOAD=true`, Piper downloads it on first use.
