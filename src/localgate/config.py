@@ -159,7 +159,9 @@ class Settings(BaseSettings):
 
     #: Friendly name -> real backend model id, e.g. {"fast": "phi4-mini"}.
     #: Set as JSON: LOCALGATE_MODEL_ALIASES='{"fast": "phi4-mini"}'
-    model_aliases: dict[str, str] = Field(default_factory=dict)
+    # NoDecode: pydantic-settings would otherwise JSON-decode this before `_parse_aliases`
+    # runs, so an empty `LOCALGATE_MODEL_ALIASES=` fails instead of meaning no aliases.
+    model_aliases: Annotated[dict[str, str], NoDecode] = Field(default_factory=dict)
 
     # --- caniollama registry integration (read-only) ---
     # Default assumes registry running locally:
@@ -328,7 +330,19 @@ class Settings(BaseSettings):
         if not isinstance(value, str):
             return value
         text = value.strip()
-        return json.loads(text) if text else {}
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                'LOCALGATE_MODEL_ALIASES must be valid JSON, for example {"fast": "phi4-mini"}.'
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                'LOCALGATE_MODEL_ALIASES must be a JSON object, for example {"fast": "phi4-mini"}.'
+            )
+        return parsed
 
     @field_validator("chunk_overlap")
     @classmethod
