@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `examples/anthropic_sdk_example.py` shows a two-turn conversation with a system prompt using the Anthropic Python SDK.
 - `POST /v1/messages` now supports `"stream": true`, with the events of Anthropic's Messages API.
 - `POST /v1/messages` supports `top_k` (`1` or more) and `stop_sequences` (forwarded as `stop`).
+- `POST /v1/responses` accepts no-op defaults (`"truncation": "disabled"`, `"tool_choice": "auto"` / `"none"`, `"parallel_tool_calls": true`, `"service_tier": "auto"`) and ignores `metadata`, `user`, `prompt_cache_key`, and `safety_identifier`, echoing `metadata` back in the response.
 - `localgate whoami --json` and `localgate health --json`, for scripts. The API key is never printed.
 
 ### Fixed

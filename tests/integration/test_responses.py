@@ -94,6 +94,10 @@ async def test_a_cut_off_reply_is_incomplete(
         ({"store": True}, "`store`"),
         ({"tools": [{"type": "web_search"}]}, "`tools`"),
         ({"previous_response_id": "resp_1"}, "`previous_response_id`"),
+        ({"truncation": "auto"}, "`truncation`"),
+        ({"tool_choice": "required"}, "`tool_choice`"),
+        ({"parallel_tool_calls": 1}, "`parallel_tool_calls`"),
+        ({"service_tier": "priority"}, "`service_tier`"),
         ({"text": {"format": {"type": "json_object"}}}, "`text`"),
         ({"text": {"format": {"type": "text"}, "verbosity": "low"}}, "`text`"),
         ({"input": [{"type": "function_call_output", "output": "4"}]}, "'function_call_output'"),
@@ -304,3 +308,32 @@ async def test_invalid_top_p_is_refused(app, client, auth_headers, value):
     assert response.status_code == 422
     assert "top_p" in response.json()["error"]["message"]
     assert app.state.backend.calls == []
+
+
+@pytest.mark.parametrize("tool_choice", ["auto", "none"])
+async def test_noop_defaults_and_ignored_fields_are_accepted(
+    app, client, auth_headers, tool_choice
+):
+    meta = {"trace_id": "abc", "step": 2}
+    extras = {
+        "truncation": "disabled",
+        "tool_choice": tool_choice,
+        "parallel_tool_calls": True,
+        "service_tier": "auto",
+        "metadata": meta,
+        "user": "u-1",
+        "prompt_cache_key": "cache-k",
+        "safety_identifier": "safe-1",
+    }
+    resp = await _respond(client, auth_headers, **extras)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["metadata"] == meta
+    call = app.state.backend.calls[-1]
+    for field in extras:
+        assert field not in call
+
+    # Same fields work with streaming and echo metadata on created and completed events.
+    _streams(app.state.backend, [*WORDS])
+    events = await _events(client, auth_headers, **extras)
+    assert events[0]["response"]["metadata"] == meta
+    assert events[-1]["response"]["metadata"] == meta
