@@ -26,6 +26,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   for the Prometheus metrics.
 
 ### Fixed
+- `localgate init --dry-run` no longer creates the config or data directories, and now reports whether the existing admin key would be kept or a new one written with `--force` (#271).
+
 
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.
 - `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.

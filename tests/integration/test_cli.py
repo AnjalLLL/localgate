@@ -931,3 +931,52 @@ def test_audit_rejects_non_positive_limit(env, limit):
     result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
     assert result.exit_code == 2, result.output
     assert "--limit" in unstyle(result.output + result.stderr)
+
+
+def test_init_dry_run_creates_nothing(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    data = tmp_path / "data"
+    monkeypatch.setenv("LOCALGATE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("LOCALGATE_DATA_DIR", str(data))
+    monkeypatch.delenv("LOCALGATE_ADMIN_KEY", raising=False)
+
+    result = runner.invoke(app, ["init", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert "[dry-run] config dir" in result.stdout
+    assert "[dry-run] Would write admin key to env file (0600)." in result.stdout
+    assert not config.exists()
+    assert not data.exists()
+    assert not (config / "localgate.env").exists()
+
+
+def test_init_dry_run_keeps_existing_admin_key_and_force_writes_new(tmp_path, monkeypatch):
+    from localgate import cli as cli_module
+
+    config = tmp_path / "config"
+    data = tmp_path / "data"
+    monkeypatch.setenv("LOCALGATE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("LOCALGATE_DATA_DIR", str(data))
+    monkeypatch.setenv("LOCALGATE_ADMIN_KEY", "existing-key")
+
+    result = runner.invoke(app, ["init", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "[dry-run] Would keep existing admin key." in result.stdout
+    assert not config.exists()
+    assert not data.exists()
+
+    # A key stored in the env file (not the environment) is also kept.
+    monkeypatch.delenv("LOCALGATE_ADMIN_KEY", raising=False)
+    config.mkdir()
+    (config / "localgate.env").write_text("LOCALGATE_ADMIN_KEY=file-key\n", encoding="utf-8")
+    result = runner.invoke(app, ["init", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "[dry-run] Would keep existing admin key." in result.stdout
+    assert (config / "localgate.env").read_text(encoding="utf-8") == "LOCALGATE_ADMIN_KEY=file-key\n"
+    assert not data.exists()
+
+    result = runner.invoke(app, ["init", "--dry-run", "--force"])
+    assert result.exit_code == 0, result.output
+    assert "[dry-run] Would write a new admin key to env file (0600)." in result.stdout
+    assert (config / "localgate.env").read_text(encoding="utf-8") == "LOCALGATE_ADMIN_KEY=file-key\n"
+    assert not data.exists()

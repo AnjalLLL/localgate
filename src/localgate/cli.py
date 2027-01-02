@@ -528,16 +528,24 @@ def init(
 
     Safe to re-run — skips steps that are already done unless --force is given.
     """
-    config_dir = paths.ensure_config_dir()
-    data_dir = paths.ensure_data_dir()
+    config_dir = paths.config_dir()
+    data_dir = paths.data_dir()
     env_file = paths.user_env_file()
 
     if dry_run:
         typer.echo(f"[dry-run] config dir : {config_dir}")
         typer.echo(f"[dry-run] data dir   : {data_dir}")
         typer.echo(f"[dry-run] env file   : {env_file}")
-        typer.echo("[dry-run] Would write admin key to env file (0600).")
+        if force:
+            typer.echo("[dry-run] Would write a new admin key to env file (0600).")
+        elif _admin_key_source() is not None:
+            typer.echo("[dry-run] Would keep existing admin key.")
+        else:
+            typer.echo("[dry-run] Would write admin key to env file (0600).")
         return
+
+    config_dir = paths.ensure_config_dir()
+    data_dir = paths.ensure_data_dir()
 
     # Generate a new admin key only when none is configured yet, or with --force.
     new_admin_key: str | None = None
