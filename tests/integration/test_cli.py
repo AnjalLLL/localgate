@@ -916,3 +916,16 @@ def test_users_passwd_unknown_account_does_not_prompt(env, monkeypatch):
     assert result.exit_code == 1
     assert "No account for missing@example.com." in result.stderr
     prompt.assert_not_called()
+@pytest.mark.parametrize("port", ["0", "65536", "99999"])
+def test_serve_and_service_install_reject_impossible_ports(env, port):
+    for args in (["serve", "--port", port], ["service", "install", "--port", port]):
+        result = runner.invoke(app, args, env={"COLUMNS": "200"})
+        assert result.exit_code == 2, result.output
+        assert "--port" in unstyle(result.output + result.stderr)
+
+
+@pytest.mark.parametrize("limit", ["0", "-1"])
+def test_audit_rejects_non_positive_limit(env, limit):
+    result = runner.invoke(app, ["audit", "--limit", limit], env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    assert "--limit" in unstyle(result.output + result.stderr)
