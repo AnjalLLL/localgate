@@ -19,6 +19,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `localgate init --dry-run` no longer creates the config and data folders, and says whether the
+  admin key would be kept or written.
 - `localgate serve --workers` and `localgate code --max-turns` now reject values below 1
   before starting the server or agent.
 - An uninstalled backend type now produces a readable configuration error and exit code 2
@@ -56,8 +58,6 @@ project adheres to [Semantic Versioning](https://semver.org/).
   for the Prometheus metrics.
 
 ### Fixed
-- `localgate init --dry-run` no longer creates the config or data directories, and now reports whether the existing admin key would be kept or a new one written with `--force` (#271).
-
 
 - A message part with a `null` text now counts as empty text instead of causing a 500 error.
 - `localgate db set-url` now catches an unknown or missing database driver and exits with a short message instead of a traceback, without saving the URL. Plain `postgresql://` URLs also get the `postgresql+asyncpg://` hint used by the dashboard.
