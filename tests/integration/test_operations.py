@@ -135,6 +135,64 @@ async def test_metrics_can_be_turned_off(settings, tmp_path):
         assert (await client.get("/metrics")).status_code == 404
 
 
+async def test_metrics_report_backend_up_without_a_health_call_first(client):
+    """The gauge used to stay 0 until /health ran, so the documented
+    `localgate_backend_up == 0` alert fired after every restart."""
+    metrics = (await client.get("/metrics")).text
+    assert "localgate_backend_up 1.0" in metrics
+
+
+async def test_metrics_report_backend_down_without_a_health_call_first(client, app, monkeypatch):
+    async def unreachable() -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.backend, "health", unreachable)
+
+    metrics = (await client.get("/metrics")).text
+    assert "localgate_backend_up 0.0" in metrics
+
+
+async def test_metrics_do_not_hang_on_a_hanging_backend(client, app, monkeypatch):
+    """A backend that accepts and never answers must count as down within the
+    check timeout, not stall the scrape."""
+    import asyncio
+
+    from localgate.api import health as health_api
+
+    async def hangs() -> bool:
+        await asyncio.sleep(60)
+        return True
+
+    monkeypatch.setattr(app.state.backend, "health", hangs)
+    monkeypatch.setattr(health_api, "_BACKEND_CHECK_TIMEOUT_SECONDS", 0.05)
+
+    resp = await asyncio.wait_for(client.get("/metrics"), timeout=5)
+    assert resp.status_code == 200
+    assert "localgate_backend_up 0.0" in resp.text
+
+
+async def test_disabled_metrics_do_not_check_the_backend(settings, tmp_path, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    settings.metrics_enabled = False
+    app = create_app(settings, database_config_path=tmp_path / "cfg.json")
+    checks = 0
+
+    async def counted() -> bool:
+        nonlocal checks
+        checks += 1
+        return True
+
+    async with (
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        monkeypatch.setattr(app.state.backend, "health", counted)
+        assert (await client.get("/metrics")).status_code == 404
+
+    assert checks == 0
+
+
 async def test_every_response_carries_a_request_id(client):
     resp = await client.get("/health/live")
     assert resp.headers["X-Request-ID"]

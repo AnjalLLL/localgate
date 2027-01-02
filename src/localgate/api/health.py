@@ -31,6 +31,10 @@ router = APIRouter(tags=["operations"])
 
 _started_at = time.monotonic()
 
+# A scrape must finish even when the backend accepts the connection and then
+# never answers, so the metrics check gets the same bound as readiness.
+_BACKEND_CHECK_TIMEOUT_SECONDS = 3.0
+
 
 @router.get("/health/live")
 async def liveness() -> dict[str, Any]:
@@ -100,6 +104,11 @@ async def prometheus_metrics(request: Request) -> Response:
     """
     if not request.app.state.settings.metrics_enabled:
         return Response(status_code=404)
+    # Refresh the gauge on scrape: otherwise it stays at its initial 0 after a
+    # restart (false alert) and never notices a backend that dies later,
+    # unless something happens to call /health in between.
+    backend_ok = await _reachable(request.app.state.backend)
+    metrics.backend_up.set(1 if backend_ok else 0)
     return Response(content=metrics.render(), media_type=metrics.CONTENT_TYPE)
 
 
@@ -159,7 +168,9 @@ async def _backend_statuses(app: Any) -> list[dict[str, Any]]:
 
 async def _reachable(backend: Any) -> bool:
     try:
-        return bool(await asyncio.wait_for(backend.health(), timeout=3.0))
+        return bool(
+            await asyncio.wait_for(backend.health(), timeout=_BACKEND_CHECK_TIMEOUT_SECONDS)
+        )
     except Exception:  # noqa: BLE001 — a health check that raises has answered "no"
         return False
 
